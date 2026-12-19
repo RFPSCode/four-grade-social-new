@@ -1120,14 +1120,15 @@ const G = {
      })
      .join("")}</div>`;
    } else if ("fuse" === t)
-    i = `<p>選兩隻精靈，加上素材，就能合成新道具。精靈不會消失。✨ 特殊裝備只能合成一次，商店買不到。</p><div class="col">${RECIPES.map(
-     (t) => {
+    i = `<p>選兩隻精靈，加上素材，就能合成新道具。精靈不會消失。可以重複合成的道具標著「🔁」；裝備只能合成一次，✨ 特殊裝備商店買不到。（已解鎖 ${RECIPES.filter((t) => t.sp.every((t) => e.spirits.includes(t))).length}/${RECIPES.length}）</p><div class="col">${RECIPES.map((t) => [t, Math.max(...t.sp.map((t) => (MYTHS[SPIRITS[t].from] || {}).ch || 1))]).sort((t, e) => t[1] - e[1]).map(
+     ([t, ch], k, arr) => {
+      const hd = !k || arr[k - 1][1] !== ch ? `<h3 class="fuseCh">${esc(CH_NAMES[ch] || "")}</h3>` : "";
       const a = ITEMS[t.out],
        s = t.sp.every((t) => e.spirits.includes(t)),
        o = Object.keys(t.mats).every((a) => (e.items[a] || 0) >= t.mats[a]),
        i = !t.repeat && (e.fused[t.id] || e.owned.includes(t.out)),
        r = s || t.sp.some((t) => e.spirits.includes(t));
-      return `<div class="item fuse ${i ? "done" : s && o ? "ready" : ""}"><div class="row frow">${t.sp.map((t) => `<div class="fsp ${e.spirits.includes(t) ? "" : "sil"}">${n(t)}<small>${e.spirits.includes(t) ? SPIRITS[t].name : "？？？"}</small></div>`).join('<span class="plus">＋</span>')}<span class="plus">＋</span>${Object.keys(
+      return hd + `<div class="item fuse ${i ? "done" : s && o ? "ready" : ""}"><div class="row frow">${t.sp.map((t) => `<div class="fsp ${e.spirits.includes(t) ? "" : "sil"}">${n(t)}<small>${e.spirits.includes(t) ? SPIRITS[t].name : "？？？"}</small></div>`).join('<span class="plus">＋</span>')}<span class="plus">＋</span>${Object.keys(
        t.mats,
       )
        .map(
@@ -1136,7 +1137,7 @@ const G = {
        )
        .join(
         "",
-       )}<span class="plus">⇒</span><div class="fout">${r ? Icons.html(t.out, 48) : '<span style="font-size:36px">？</span>'}<small>${r ? esc(a.name) + (t.n ? " ×" + t.n : "") : "？？？"}${a.special ? "✨" : ""}</small></div></div>\n          ${r ? `<div class="muted">${rubyText(t.why)}</div><div class="muted">${esc(a.desc)}</div>` : ""}<div class="row"><span class="sp"></span>${i ? '<span class="tag">已合成</span>' : `<button class="btn small" data-fuse="${t.id}" ${s && o ? "" : 'aria-disabled="true"'}>合成</button>`}</div></div>`;
+       )}<span class="plus">⇒</span><div class="fout">${r ? Icons.html(t.out, 48) : '<span style="font-size:36px">？</span>'}<small>${r ? esc(a.name) + (t.n ? " ×" + t.n : "") : "？？？"}${a.special ? "✨" : ""}${t.repeat ? "🔁" : ""}</small></div></div>\n          ${r ? `<div class="muted">${rubyText(t.why)}</div><div class="muted">${esc(a.desc)}</div>` : ""}<div class="row"><span class="sp"></span>${i ? `<span class="tag">${e.fused[t.id] ? "已合成" : "已擁有"}</span>` : `<button class="btn small" data-fuse="${t.id}" ${s && o ? "" : 'aria-disabled="true"'}>合成</button>`}</div></div>`;
      },
     ).join("")}</div>`;
    else if ("dex" === t) {

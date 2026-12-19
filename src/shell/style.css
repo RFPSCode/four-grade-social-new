@@ -719,6 +719,17 @@ table.t td,table.t th{border-color:rgba(74,46,28,.3)!important;color:var(--ink)}
 .assetLoad .al-box{background:var(--fib,none),var(--page)!important;color:var(--ink)!important;border:0!important;box-shadow:var(--cut),var(--lift)!important;border-radius:4px 7px 5px 8px!important;text-shadow:none!important}
 .assetLoad .al-bar{background:#d9c49c!important;border:0!important;box-shadow:0 0 0 1.2px rgba(74,46,28,.6)!important}.assetLoad .al-bar i{background:var(--acc)!important}
 .assetLoad .al-spin{color:var(--acc)!important}
+/* 載入過場：滿版紙張畫面（整個螢幕都是過場，不再只是中間一張小卡） */
+.assetLoad{background:var(--fib,none),radial-gradient(ellipse at 50% 42%,var(--core,#fdf6e6) 0%,var(--page,#f1e4c8) 55%,var(--kraft,#d8bd8c) 100%)!important;color:var(--ink)!important;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.assetLoad::before{content:"";position:absolute;left:50%;top:50%;width:min(120vw,120vh);height:min(120vw,120vh);transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(from -45deg,#8fae6a33 0 25%,#efbf4f33 0 50%,#cd7f6c33 0 75%,#6f9fcb33 0 100%);-webkit-mask:radial-gradient(circle,transparent 38%,#000 38.5%,#000 46%,transparent 46.5%,transparent 52%,#000 52.5%,#000 53.5%,transparent 54%);mask:radial-gradient(circle,transparent 38%,#000 38.5%,#000 46%,transparent 46.5%,transparent 52%,#000 52.5%,#000 53.5%,transparent 54%);animation:alSpin 40s linear infinite;pointer-events:none}
+.assetLoad::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 10px var(--page,#f1e4c8),inset 0 0 0 12px rgba(74,46,28,.55),inset 0 0 120px rgba(74,46,28,.25);pointer-events:none}
+.assetLoad .al-box{position:relative;z-index:1;width:min(86vw,620px);padding:0!important;background:none!important;box-shadow:none!important;border-radius:0!important}
+.assetLoad .al-spin{font-size:clamp(56px,12vmin,110px);line-height:1;text-shadow:0 0 24px rgba(239,191,79,.7)!important}
+.assetLoad b{font-size:clamp(1.6em,5.5vmin,2.6em)!important;margin:14px 0 8px!important;letter-spacing:.08em}
+.assetLoad .muted{font-size:clamp(.95em,2.6vmin,1.2em)}
+.assetLoad .al-bar{width:100%!important;height:18px!important;border-radius:10px!important;margin-top:22px!important}
+.fuseCh{margin:14px 0 2px;padding-bottom:4px;border-bottom:2px dashed rgba(74,46,28,.35)}
+.fuseCh:first-child{margin-top:4px}
 .sb-cap{background:var(--fib,none),var(--page)!important;color:var(--ink)!important;text-shadow:none!important;box-shadow:var(--cut),var(--lift-s)!important;border:0!important}
 /* ---------- 教師測試台 ---------- */
 .tt-qa{color:#3f6e22!important}

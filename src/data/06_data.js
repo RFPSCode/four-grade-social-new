@@ -342,10 +342,32 @@ const SHOPS = {
   city: ["millet", "herbtea", "rabbitlamp", "parasol", "weaverobe", "garland", "lanternpendant", "hourglass"],
  };
 const RECIPES = [
+  // 第一章 千願之島
+  { id: "r_millet", sp: ["sp_m1a", "sp_m1b"], mats: { ash: 1 }, out: "millet", n: 3, repeat: 1, why: "少燒一點香、多分享一點心意：把省下來的力氣做成小米糕，分給不同信仰的鄰居。" },
+  { id: "r_talisman", sp: ["sp_m1c", "sp_m1a"], mats: { ash: 2 }, out: "talisman", why: "土地公（福德正神）保佑家鄉平安；和不同信仰的鄰居互相祝福，就是一張平安符。" },
   { id: "r_bell", sp: ["sp_m1d", "sp_m1f"], mats: { ash: 1 }, out: "bell", n: 2, repeat: 1, why: "兩種祭典的祝福放進鈴鐺裡：不同的信仰，祈求的都是平安。" },
+  { id: "r_weave", sp: ["sp_m1e", "sp_m1d"], mats: { silkthread: 2 }, out: "weaverobe", why: "泰雅族祖訓：男生學打獵、女生學織布；鄒族的戰祭團結族人。祖先的智慧織成一件長袍。" },
+  // 第二章 簷下長街
+  { id: "r_herbtea", sp: ["sp_m2e", "sp_m2c"], mats: { brick: 1 }, out: "herbtea", n: 3, repeat: 1, why: "山上的青草挑到老街的市集交換，前店後住的青草店把它煮成涼茶。" },
+  { id: "r_photo", sp: ["sp_m2b", "sp_m2d"], mats: { order: 1 }, out: "photo", n: 2, repeat: 1, why: "撕下的拆除令背面，貼上廟口市集的老照片：老街是這樣發展起來的，值得保存。" },
+  { id: "r_cape", sp: ["sp_m2a", "sp_m2c"], mats: { brick: 2, bolt: 1 }, out: "arcadecape", why: "騎樓替行人遮陽避雨，樓上和店後住著商家：把騎樓的心意做成披風。" },
+  { id: "r_band", sp: ["sp_m2f", "sp_m1e"], mats: { silkthread: 1, brick: 1 }, out: "diamondband", why: "老街上有各種文化的店家；把祖先的菱形紋織進手環，在多元的街道上也認得出自己的文化。" },
+  // 第三章 晨昏之田
+  { id: "r_parasol", sp: ["sp_m3e", "sp_m3a"], mats: { calpage: 1 }, out: "parasol", n: 2, repeat: 1, why: "現代人照陽曆上班上學，作息不再只是日出而作；不管什麼時間出門，大太陽下都需要一把傘。" },
+  { id: "r_strawhat", sp: ["sp_m3b", "sp_m3c"], mats: { straw: 2 }, out: "strawhat", why: "翻農民曆、跟著節氣插秧收割：下田的農人頭上總戴著一頂斗笠。" },
   { id: "r_feather", sp: ["sp_m1e", "sp_m3b"], mats: { feather: 2 }, out: "featherhat", why: "遵守祖訓、跟著季節生活：山林的智慧變成一頂羽冠。" },
+  { id: "r_compass", sp: ["sp_m3c", "sp_m3d"], mats: { gnomon: 1, calpage: 1 }, out: "compass", why: "漢人的農民曆有二十四節氣，布農族有木刻畫曆：兩種安排作息的智慧，刻成一支羅盤筆。" },
+  { id: "r_mooncake", sp: ["sp_m3f", "sp_m4f"], mats: { straw: 1, redpaper: 1 }, out: "mooncake", n: 2, repeat: 1, why: "放假的日子和家人團聚：週休讓生活更豐富，中秋節一起分享月餅。" },
+  // 第四章 長夜無節
+  { id: "r_zongzi", sp: ["sp_m4c", "sp_m4a"], mats: { straw: 1 }, out: "zongzi", n: 2, repeat: 1, why: "農閒時節大家聚在一起；端午節插艾草、划龍舟、包粽子。" },
+  { id: "r_tangyuan", sp: ["sp_m4f", "sp_m4b"], mats: { redpaper: 1 }, out: "tangyuan", n: 2, repeat: 1, why: "除夕全家圍爐團圓，正月十五元宵節吃湯圓：圓圓的湯圓代表團圓。" },
   { id: "r_lamp", sp: ["sp_m4b", "sp_m4d"], mats: { candlewax: 1 }, out: "rabbitlamp", n: 2, repeat: 1, why: "元宵節的花燈，配上分清農曆和國曆的智慧，燈就不會掛錯日子。" },
+  { id: "r_pendant", sp: ["sp_m4a", "sp_m4d"], mats: { candlewax: 1, redpaper: 1 }, out: "lanternpendant", why: "清明照國曆、端午中秋照農曆；農閒時節的每個節日，都值得點一盞小燈籠。" },
+  { id: "r_garland", sp: ["sp_m4e", "sp_m1a"], mats: { feather: 1, silkthread: 1 }, out: "garland", why: "卑南族的大獵祭傳承狩獵技巧，也用花環表達尊敬；尊重不同族群，就把花環送給客人。" },
   { id: "r_coat", sp: ["sp_m4f", "sp_m4e"], mats: { redpaper: 2, silkthread: 1 }, out: "festcoat", why: "漢人的團圓和原住民族的祭典縫在同一件衣服上：每個節慶都值得尊重。" },
+  // 第五章 四時之巔
+  { id: "r_windkey", sp: ["sp_m5a", "sp_m5e"], mats: { gear: 2 }, out: "windkey", repeat: 1, why: "把節日依陽曆排好、分清楚是職業、宗教還是紀念的節日，停住的鐘就能重新上緊發條。" },
+  { id: "r_hourglass", sp: ["sp_m5f", "sp_m5c"], mats: { hourglass_m: 1 }, out: "hourglass", why: "各行各業的節日、各種文化的節日一個接一個，時間的砂就不會停下來。" },
   { id: "r_quill", sp: ["sp_m5d", "sp_m3d"], mats: { gear: 1, calpage: 2 }, out: "quill", why: "不同的曆法記錄不同的時間：把它們都寫下來，就是四時羽筆。" },
   { id: "r_ring", sp: ["sp_m5b", "sp_m2f"], mats: { gear: 1, flag: 1 }, out: "seasonring", why: "欣賞不同文化的節日，世界才有四季。" },
  ];

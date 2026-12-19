@@ -7272,6 +7272,27 @@ const SKILLS = {
   riddle: { name: "燈謎火花", el: "fest", mp: 3, pow: 1.5, desc: "元宵猜燈謎，猜中了就亮起來。" },
   thousand: { name: "千燈齊放", el: "fest", mp: 7, pow: 1.05, all: 1, learnCh: 4, desc: "每一盞燈都是不同的節日：兔子、飛魚、小米、花環。千盞燈照亮全場。" },
   warm: { name: "湯圓暖心", el: "heal", mp: 4, pow: 0.5, desc: "冬至、元宵都要吃湯圓，圓圓的代表團圓。大幅回復一位同伴。" },
+  // ---- 升級學會的新屬性招式（對應各章怪物的弱點） ----
+  streetnote: { name: "老街筆記", el: "street", mp: 3, pow: 1.45, desc: "把騎樓、廟口市集、前店後住都記下來：老街的故事寫進筆記，就不會被拆掉。" },
+  solarbook: { name: "節氣手帳", el: "nature", mp: 6, pow: 0.95, all: 1, desc: "插秧、施肥、收割都跟著節氣：手帳一翻，節氣的風捲過全部敵人。" },
+  festink: { name: "節慶彩墨", el: "fest", mp: 4, pow: 1.5, desc: "用五種顏色寫下除夕、元宵、清明、端午、中秋：每個節日都有自己的意義。" },
+  tribefire: { name: "祭典火光", el: "fest", mp: 6, pow: 0.95, all: 1, desc: "戰祭、五年祭、大獵祭、飛魚祭……每個族群都有自己的祭典。火光照亮全場。" },
+  rainbow: { name: "彩虹橋誓約", el: "truth", mp: 4, pow: 1.55, desc: "遵守祖訓的人才能走過彩虹橋：說出真相，就是最堅定的誓約。" },
+  courtyard: { name: "稻埕曬穀", el: "nature", mp: 3, pow: 1.45, desc: "老街後面的稻埕曬滿穀子：農事跟著季節走，太陽就是最好的幫手。" },
+  templebell: { name: "廟口鐘聲", el: "faith", mp: 6, pow: 0.95, all: 1, desc: "廟口人潮多，形成了市集和老街。鐘聲提醒大家互相尊重，傳遍全場。" },
+  plaque: { name: "百年匾額", el: "truth", mp: 4, pow: 1.55, desc: "店門口的老匾額寫著開店的年分：老街的歷史是真的，不能隨便拆掉。" },
+  festpage: { name: "佳節翻頁", el: "fest", mp: 3, pow: 1.45, desc: "除夕、元宵、端午、中秋照農曆；清明照國曆。翻到哪一頁，就過哪一個節日。" },
+  caltruth: { name: "曆法真相", el: "truth", mp: 7, pow: 1.0, all: 1, desc: "現代節日大多照陽曆，傳統節慶照農曆：分清楚兩種曆法，真相照向全部敵人。" },
+  temple: { name: "廟會鑼鼓", el: "faith", mp: 6, pow: 1.0, all: 1, desc: "農閒時節迎神廟會，鑼鼓聲讓大家歇下鋤頭一起慶祝。鼓聲震動全場。" },
+  sortday: { name: "節日分類", el: "truth", mp: 4, pow: 1.55, desc: "職業的節日、宗教文化的節日、紀念的節日：分對類，迷思就藏不住。" },
+ };
+// 升到幾級學會哪一招（每章首領的弱點都有隊員能打）
+const LEVEL_SKILLS = {
+  me: [[8, "streetnote"], [13, "solarbook"], [18, "festink"]],
+  wadan: [[16, "tribefire"], [21, "rainbow"]],
+  yan: [[12, "courtyard"], [15, "templebell"], [21, "plaque"]],
+  li: [[17, "festpage"], [22, "caltruth"]],
+  deng: [[20, "temple"], [23, "sortday"]],
  };
 const BASIC_MOVE = {
   me: { el: "truth", col: "#ffe9a8", names: ["鋼筆點擊", "筆尖連擊", "墨痕迴旋", "四時流光筆"] },
@@ -7297,6 +7318,18 @@ const SKILL_TIERS = {
   riddle: ["燈謎火花", "燈謎煙火", "燈謎連環", "元宵萬燈謎"],
   thousand: ["千燈齊放", "萬燈齊放", "滿天花燈", "天燈銀河"],
   warm: ["湯圓暖心", "湯圓團圓", "冬至暖湯", "團圓之宴"],
+  streetnote: ["老街筆記", "老街圖記", "老街長卷", "百年老街誌"],
+  solarbook: ["節氣手帳", "節氣疾書", "節氣長風", "二十四節氣書"],
+  festink: ["節慶彩墨", "節慶彩虹墨", "五節彩墨", "歲時彩墨"],
+  tribefire: ["祭典火光", "祭典火焰", "千族祭火", "十六族聖火"],
+  rainbow: ["彩虹橋誓約", "彩虹橋之誓", "彩虹長橋", "祖靈彩虹橋"],
+  courtyard: ["稻埕曬穀", "稻埕金浪", "稻埕豐收", "金色稻埕"],
+  templebell: ["廟口鐘聲", "廟口晨鐘", "廟口鐘鳴", "百年廟鐘"],
+  plaque: ["百年匾額", "金字匾額", "老店匾額", "百年老招牌"],
+  festpage: ["佳節翻頁", "佳節疾翻", "佳節連頁", "歲時佳節曆"],
+  caltruth: ["曆法真相", "雙曆真相", "曆法明鏡", "四時真曆"],
+  temple: ["廟會鑼鼓", "廟會鼓陣", "迎神鑼鼓", "百年廟會"],
+  sortday: ["節日分類", "節日明分", "節日歸類", "萬節真相"],
  };
 const MOVE_ICON = ["", "★", "★★", "★★★"];
 // ---------- 迷思怪（說服後變成精靈） ----------
@@ -18336,7 +18369,17 @@ const G = {
    }
    return s;
   },
-  skillsOf: (t) => MEMBERS[t].skills.concat(G.state.learned[t] || []),
+  skillsOf: (t) => {
+   const lv = ((G.state.members || {})[t] || {}).lv || 1;
+   return MEMBERS[t].skills.concat(
+    G.state.learned[t] || [],
+    (LEVEL_SKILLS[t] || []).filter(([l, s]) => lv >= l && !(G.state.learned[t] || []).includes(s)).map(([, s]) => s),
+   );
+  },
+  nextSkill(t) {
+   const lv = ((G.state.members || {})[t] || {}).lv || 1;
+   return (LEVEL_SKILLS[t] || []).find(([l]) => lv < l);
+  },
   learnSkill(t, e) {
    ((G.state.learned[t] = G.state.learned[t] || []), G.skillsOf(t).includes(e) || G.state.learned[t].push(e));
   },
@@ -18494,6 +18537,9 @@ const G = {
        o.lv++;
        const a = G.stats(s);
        ((o.hp = a.hp), (o.mp = a.mp), e.push(`${G.memberName(s)} 升到 Lv${o.lv}！`));
+       (LEVEL_SKILLS[s] || [])
+        .filter(([l]) => l === o.lv)
+        .forEach(([, k]) => e.push(`🆕 ${G.memberName(s)} 學會新招式「${SKILLS[k].name}」（${ELEM[SKILLS[k].el]}屬性）！`));
        const n = moveTier(o.lv);
        if (n > t) {
         const a = BASIC_MOVE[s],
@@ -19349,9 +19395,12 @@ const G = {
        )
         .map(
          (t) =>
-          `<b>${(SKILL_TIERS[t] || [SKILLS[t].name])[moveTier(a.lv)] || SKILLS[t].name}</b>（${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣、威力較低、心力較多" : "單體・威力強、心力較少"}，${SKILLS[t].desc}）`,
+          `<b>${(SKILL_TIERS[t] || [SKILLS[t].name])[moveTier(a.lv)] || SKILLS[t].name}</b>${"heal" !== SKILLS[t].el && ELEM[SKILLS[t].el] ? `<span class="tag e-${SKILLS[t].el}">${ELEM[SKILLS[t].el]}</span>` : ""}（${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣、威力較低、心力較多" : "單體・威力強、心力較少"}，${SKILLS[t].desc}）`,
         )
-        .join("；")}</div></div>`;
+        .join("；")}</div>${(() => {
+        const n = G.nextSkill(t);
+        return n ? `<div class="muted nextsk">🔒 Lv${n[0]} 會學會「${SKILLS[n[1]].name}」<span class="tag e-${SKILLS[n[1]].el}">${ELEM[SKILLS[n[1]].el]}</span>${SKILLS[n[1]].all ? "（全體）" : "（單體）"}</div>` : "";
+       })()}</div>`;
       })
       .join("");
    else if ("equip" === t) {

@@ -62,7 +62,17 @@ const G = {
    }
    return s;
   },
-  skillsOf: (t) => MEMBERS[t].skills.concat(G.state.learned[t] || []),
+  skillsOf: (t) => {
+   const lv = ((G.state.members || {})[t] || {}).lv || 1;
+   return MEMBERS[t].skills.concat(
+    G.state.learned[t] || [],
+    (LEVEL_SKILLS[t] || []).filter(([l, s]) => lv >= l && !(G.state.learned[t] || []).includes(s)).map(([, s]) => s),
+   );
+  },
+  nextSkill(t) {
+   const lv = ((G.state.members || {})[t] || {}).lv || 1;
+   return (LEVEL_SKILLS[t] || []).find(([l]) => lv < l);
+  },
   learnSkill(t, e) {
    ((G.state.learned[t] = G.state.learned[t] || []), G.skillsOf(t).includes(e) || G.state.learned[t].push(e));
   },
@@ -220,6 +230,9 @@ const G = {
        o.lv++;
        const a = G.stats(s);
        ((o.hp = a.hp), (o.mp = a.mp), e.push(`${G.memberName(s)} 升到 Lv${o.lv}！`));
+       (LEVEL_SKILLS[s] || [])
+        .filter(([l]) => l === o.lv)
+        .forEach(([, k]) => e.push(`🆕 ${G.memberName(s)} 學會新招式「${SKILLS[k].name}」（${ELEM[SKILLS[k].el]}屬性）！`));
        const n = moveTier(o.lv);
        if (n > t) {
         const a = BASIC_MOVE[s],
@@ -1075,9 +1088,12 @@ const G = {
        )
         .map(
          (t) =>
-          `<b>${(SKILL_TIERS[t] || [SKILLS[t].name])[moveTier(a.lv)] || SKILLS[t].name}</b>（${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣、威力較低、心力較多" : "單體・威力強、心力較少"}，${SKILLS[t].desc}）`,
+          `<b>${(SKILL_TIERS[t] || [SKILLS[t].name])[moveTier(a.lv)] || SKILLS[t].name}</b>${"heal" !== SKILLS[t].el && ELEM[SKILLS[t].el] ? `<span class="tag e-${SKILLS[t].el}">${ELEM[SKILLS[t].el]}</span>` : ""}（${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣、威力較低、心力較多" : "單體・威力強、心力較少"}，${SKILLS[t].desc}）`,
         )
-        .join("；")}</div></div>`;
+        .join("；")}</div>${(() => {
+        const n = G.nextSkill(t);
+        return n ? `<div class="muted nextsk">🔒 Lv${n[0]} 會學會「${SKILLS[n[1]].name}」<span class="tag e-${SKILLS[n[1]].el}">${ELEM[SKILLS[n[1]].el]}</span>${SKILLS[n[1]].all ? "（全體）" : "（單體）"}</div>` : "";
+       })()}</div>`;
       })
       .join("");
    else if ("equip" === t) {

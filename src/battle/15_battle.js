@@ -5,6 +5,7 @@ const Battle = (() => {
   const s = () => G.state.party.filter((t) => G.state.members[t].hp > 0),
    o = () => t.foes.filter((t) => !t.dead),
    n = (t, e) => !!t.curtain && !(Array.isArray(t.curtain) ? t.curtain : ["light", "refl"]).includes(e),
+   n_ = (t, e) => n(t, e),
    i = (t) => (Array.isArray(t.curtain) ? t.curtain : ["light", "refl"]).map((t) => ELEM[t]).join("或"),
    r = (t) => t.fuelName || "石油";
   function l() {
@@ -246,7 +247,7 @@ const Battle = (() => {
          .map((t) => `<span class="tag e-${t}">${ELEM[t]}</span>`)
          .join("") +
         '<span class="pb-all">單體</span></span>',
-      )}\n          ${r.map((t) => R("skill", m(e, t) + (MOVE_ICON[h(e)] ? `<i class="pb-star">${MOVE_ICON[h(e)]}</i>` : ""), C[SKILLS[t].el] || "atk", `<span class="pb-tags"><span class="tag e-${"heal" === SKILLS[t].el ? "renew" : SKILLS[t].el}">${"heal" === SKILLS[t].el ? "回復" : ELEM[SKILLS[t].el]}</span><span class="pb-all ${SKILLS[t].all ? "wide" : "one"}">${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣" : "單體・威力強"}</span></span><small class="pb-mp">${SKILLS[t].mp}</small>`, `data-k="${t}" ${i.mp < SKILLS[t].mp ? 'aria-disabled="true"' : ""}`)).join("")}\n          ${c ? R("talk", "交涉", "talk") : ""}${l.length ? R("spirit", "精靈", "spirits") : ""}\n          ${R("item", "道具", "items")}${t.opt.boss ? "" : R("run", "逃跑", "run")}</div>`),
+      )}\n          ${r.map((t) => R("skill", m(e, t) + (MOVE_ICON[h(e)] ? `<i class="pb-star">${MOVE_ICON[h(e)]}</i>` : ""), C[SKILLS[t].el] || "atk", `<span class="pb-tags">${"heal" === SKILLS[t].el ? '<span class="tag e-renew">回復</span>' : skillEls(t, h(e)).map((t) => `<span class="tag e-${t}">${ELEM[t]}</span>`).join("")}<span class="pb-all ${SKILLS[t].all ? "wide" : "one"}">${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣" : "單體・威力強"}</span></span><small class="pb-mp">${SKILLS[t].mp}</small>`, `data-k="${t}" ${i.mp < SKILLS[t].mp ? 'aria-disabled="true"' : ""}`)).join("")}\n          ${c ? R("talk", "交涉", "talk") : ""}${l.length ? R("spirit", "精靈", "spirits") : ""}\n          ${R("item", "道具", "items")}${t.opt.boss ? "" : R("run", "逃跑", "run")}</div>`),
        (t.msg = ""),
        n(a));
      },
@@ -385,6 +386,7 @@ const Battle = (() => {
       e && e.el && a.add(e.el);
      }));
    }
+   basicEls(e, moveTier((G.state.members[e] || {}).lv || 1)).forEach((t) => a.add(t));
    return (t && t.lightTurns > 0 && a.add(t.lightEl || "light"), t && t.elecTurns > 0 && a.add("elec"), [...a]);
   }
   function j(t, e) {
@@ -526,17 +528,21 @@ const Battle = (() => {
     let u = "normal";
     const y = h(e);
     g(m(e, r.k), p.length > 1 || !!n.all);
-    const w = {};
+    const w = {},
+     els = skillEls(r.k, y),
+     elOf = {};
     p.forEach((a) => {
-     const s = O(e, t.foes[a], n.pow * (1 + 0.1 * y), n.el);
+     const el = (elOf[a] = bestElFor(t.foes[a].md, els, n_));
+     const s = O(e, t.foes[a], n.pow * (1 + 0.1 * y), el);
      ("miss" !== s.kind && (s.d = Math.max(1, Math.round(s.d * (f ? 1.3 : 0.3)))), (w[a] = s));
     });
+    els.length > 1 && p.length && b(`${l} 使用 ${m(e, r.k)}！${f ? "" : "（答錯，威力下降）"}這一招帶有 ${els.map((t) => ELEM[t]).join("、")} 屬性${1 === p.length && elOf[p[0]] !== n.el ? `，用「${ELEM[elOf[p[0]]]}」打中弱點方向` : ""}。`);
     const k = async (t) => {
      const e = w[t];
-     (await q(t, e.d, e.kind, f, n.el),
+     (await q(t, e.d, e.kind, f, elOf[t]),
       "weak" === e.kind ? (u = "weak") : "resist" === e.kind && "weak" !== u && (u = "resist"));
     };
-    if (Engine.renderer && Battle3D.active) await Battle3D.cast(e, p, n.el, k, y, null, r.k);
+    if (Engine.renderer && Battle3D.active) await Battle3D.cast(e, p, elOf[p[0]] || n.el, k, y, null, r.k);
     else for (const t of p) await k(t);
     for (const s of p) {
      const o = t.foes[s],
@@ -550,7 +556,7 @@ const Battle = (() => {
        b("光束打到鏡甲蟲的鏡殼，被反射回來了！光遇到平滑的鏡面會反射。"),
        await a(1100));
      }
-     o.dead || "miss" === i.kind || (await I(o, n.el));
+     if (!(o.dead || "miss" === i.kind)) for (const el of els) await I(o, el);
     }
     return u;
    }

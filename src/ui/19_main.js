@@ -62,17 +62,7 @@ const G = {
    }
    return s;
   },
-  skillsOf: (t) => {
-   const lv = ((G.state.members || {})[t] || {}).lv || 1;
-   return MEMBERS[t].skills.concat(
-    G.state.learned[t] || [],
-    (LEVEL_SKILLS[t] || []).filter(([l, s]) => lv >= l && !(G.state.learned[t] || []).includes(s)).map(([, s]) => s),
-   );
-  },
-  nextSkill(t) {
-   const lv = ((G.state.members || {})[t] || {}).lv || 1;
-   return (LEVEL_SKILLS[t] || []).find(([l]) => lv < l);
-  },
+  skillsOf: (t) => MEMBERS[t].skills.concat(G.state.learned[t] || []),
   learnSkill(t, e) {
    ((G.state.learned[t] = G.state.learned[t] || []), G.skillsOf(t).includes(e) || G.state.learned[t].push(e));
   },
@@ -230,17 +220,16 @@ const G = {
        o.lv++;
        const a = G.stats(s);
        ((o.hp = a.hp), (o.mp = a.mp), e.push(`${G.memberName(s)} 升到 Lv${o.lv}！`));
-       (LEVEL_SKILLS[s] || [])
-        .filter(([l]) => l === o.lv)
-        .forEach(([, k]) => e.push(`🆕 ${G.memberName(s)} 學會新招式「${SKILLS[k].name}」（${ELEM[SKILLS[k].el]}屬性）！`));
        const n = moveTier(o.lv);
        if (n > t) {
         const a = BASIC_MOVE[s],
+         ne = (k) => ((SKILL_EL_TIERS[k] || [])[n - 1] ? `（加上${ELEM[SKILL_EL_TIERS[k][n - 1]]}屬性）` : ""),
+         be = (BASIC_EL_TIERS[s] || [])[n - 1],
          o = G.skillsOf(s)
           .filter((t) => SKILL_TIERS[t])
-          .map((e) => `${SKILL_TIERS[e][t]}→${SKILL_TIERS[e][n]}`);
+          .map((e) => `${SKILL_TIERS[e][t]}→${SKILL_TIERS[e][n]}${ne(e)}`);
         e.push(
-         `✨ ${G.memberName(s)} 的招式進化了！${a ? `${a.names[t]}→${a.names[n]}` : ""}${o.length ? "、" + o.join("、") : ""}`,
+         `✨ ${G.memberName(s)} 的招式進化了！${a ? `${a.names[t]}→${a.names[n]}${be ? `（加上${ELEM[be]}屬性）` : ""}` : ""}${o.length ? "、" + o.join("、") : ""}`,
         );
        }
       }
@@ -1083,17 +1072,17 @@ const G = {
       .map((t) => {
        const a = e.members[t],
         s = G.stats(t);
-       return `<div class="item"><div class="row"><div style="width:60px">${Art.mini(t, e.look)}</div><div><b>${esc(G.memberName(t))}</b> Lv${a.lv}　經驗 ${a.exp}/${expToNext(a.lv)}<br>體力 ${a.hp}/${s.hp}　心力 ${a.mp}/${s.mp}　攻擊 ${s.atk}　防禦 ${s.def}　速度 ${s.spd}</div></div><div class="muted">招式${moveTier(a.lv) >= 3 ? "（已進化到最高階）" : `（Lv${MOVE_LV[moveTier(a.lv) + 1]} 進化）`}：${BASIC_MOVE[t] ? `<b>${BASIC_MOVE[t].names[moveTier(a.lv)]}</b>${MOVE_ICON[moveTier(a.lv)]}（普通攻擊・單體）；` : ""}${G.skillsOf(
+       return `<div class="item"><div class="row"><div style="width:60px">${Art.mini(t, e.look)}</div><div><b>${esc(G.memberName(t))}</b> Lv${a.lv}　經驗 ${a.exp}/${expToNext(a.lv)}<br>體力 ${a.hp}/${s.hp}　心力 ${a.mp}/${s.mp}　攻擊 ${s.atk}　防禦 ${s.def}　速度 ${s.spd}</div></div><div class="muted">招式${moveTier(a.lv) >= 3 ? "（已進化到最高階）" : `（Lv${MOVE_LV[moveTier(a.lv) + 1]} 進化）`}：${BASIC_MOVE[t] ? `<b>${BASIC_MOVE[t].names[moveTier(a.lv)]}</b>${MOVE_ICON[moveTier(a.lv)]}${basicEls(t, moveTier(a.lv)).map((t) => `<span class="tag e-${t}">${ELEM[t]}</span>`).join("")}（普通攻擊・單體）；` : ""}${G.skillsOf(
         t,
        )
         .map(
          (t) =>
-          `<b>${(SKILL_TIERS[t] || [SKILLS[t].name])[moveTier(a.lv)] || SKILLS[t].name}</b>${"heal" !== SKILLS[t].el && ELEM[SKILLS[t].el] ? `<span class="tag e-${SKILLS[t].el}">${ELEM[SKILLS[t].el]}</span>` : ""}（${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣、威力較低、心力較多" : "單體・威力強、心力較少"}，${SKILLS[t].desc}）`,
+          `<b>${(SKILL_TIERS[t] || [SKILLS[t].name])[moveTier(a.lv)] || SKILLS[t].name}</b>${"heal" === SKILLS[t].el ? "" : skillEls(t, moveTier(a.lv)).map((t) => `<span class="tag e-${t}">${ELEM[t]}</span>`).join("")}${(() => {
+           const tr = moveTier(a.lv), nx = (SKILL_EL_TIERS[t] || [])[tr];
+           return "heal" !== SKILLS[t].el && nx && tr < 3 ? `<small class="nextel">（Lv${MOVE_LV[tr + 1]} 加上${ELEM[nx]}）</small>` : "";
+          })()}（${"heal" === SKILLS[t].el ? (SKILLS[t].all ? "全體" : "單體") : SKILLS[t].all ? "全體・範圍廣、威力較低、心力較多" : "單體・威力強、心力較少"}，${SKILLS[t].desc}）`,
         )
-        .join("；")}</div>${(() => {
-        const n = G.nextSkill(t);
-        return n ? `<div class="muted nextsk">🔒 Lv${n[0]} 會學會「${SKILLS[n[1]].name}」<span class="tag e-${SKILLS[n[1]].el}">${ELEM[SKILLS[n[1]].el]}</span>${SKILLS[n[1]].all ? "（全體）" : "（單體）"}</div>` : "";
-       })()}</div>`;
+        .join("；")}</div></div>`;
       })
       .join("");
    else if ("equip" === t) {

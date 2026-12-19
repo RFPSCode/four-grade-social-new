@@ -26,6 +26,8 @@ const G = {
    batt: 0,
    spirits: [],
    spiritEq: [],
+   bigSp: {},
+   eliteMat: {},
    dex: {},
    flags: {},
    seen: {},
@@ -545,7 +547,12 @@ const G = {
        title: s.myth ? "迷思怪：" + s.name : s.elite ? "精英：" + s.name : 2 === t.rank ? "⚠ 兇暴的敵人" : null,
       });
      "win" === i
-      ? (Engine.removeEnt(t), s.elite && (G.state.flags["elite_" + t.id] = 1))
+      ? (Engine.removeEnt(t),
+        s.elite &&
+         ((G.state.flags["elite_" + t.id] = 1),
+         (G.state.eliteMat = G.state.eliteMat || {}),
+         (G.state.eliteMat[t.id] = (G.state.eliteMat[t.id] || 0) + 1),
+         toast(`⭐ 收服了精英怪「${s.name}」！可以在「選單 → 合成」讓精靈進化成大精靈。（離開這張地圖再回來，牠還會再出現）`, 4200)))
       : "flee" === i && (t.x = t.home ? t.home[0] : t.x);
     }));
   },
@@ -1006,10 +1013,50 @@ const G = {
    (Music.sfx("lvup"),
     ($("#fuOk").onclick = () => G.openMenu(["weapon", "suit", "head", "acc"].includes(o.kind) ? "equip" : "fuse")));
   },
+  evoHtml() {
+   const e = G.state,
+    em = e.eliteMat || {},
+    rows = [];
+   Object.keys(ELITE_FUSE).forEach((el) => {
+    const M = MONSTERS[el],
+     seen = !!(e.flags["elite_" + el] || em[el] || e.dex[el]);
+    ELITE_FUSE[el].forEach((r) => {
+     const sp = SPIRITS[r.sp],
+      has = e.spirits.includes(r.sp),
+      done = !!e.bigSp[r.sp],
+      ok = has && (em[el] || 0) > 0,
+      known = has || seen,
+      big = bigSpirit(r.sp);
+     rows.push(
+      `<div class="item fuse evo ${done ? "done" : ok ? "ready" : ""}"><div class="row frow"><div class="fsp ${has ? "" : "sil"}">${Art.spirit(r.sp, !1)}<small>${has ? esc(sp.name) : "？？？"}</small></div><span class="plus">＋</span><div class="fsp elitem ${(em[el] || 0) > 0 ? "" : "sil"}">${Art.monster(M.art)}<small>⭐${seen ? esc(M.name) : "？？？"} ${em[el] || 0}/1</small></div><span class="plus">⇒</span><div class="fout bigout"><div class="fsp">${known ? Art.spirit(r.sp, !0) : '<span style="font-size:36px">？</span>'}</div><small>${known ? "🌟" + esc(big.name) : "？？？"}</small></div></div>` +
+       (known ? `<div class="muted">${rubyText(r.why)}</div><div class="muted">${esc(big.desc.split("【大精靈】")[1] || "")}</div>` : `<div class="muted">說服第 ${(MYTHS[sp.from] || {}).ch || ""} 章的迷思怪、打倒那一章的精英怪，就會知道進化方法。</div>`) +
+       `<div class="row"><span class="sp"></span>${done ? '<span class="tag">已進化</span>' : `<button class="btn small" data-evo="${r.sp}" ${ok ? "" : 'aria-disabled="true"'}>進化</button>`}</div></div>`,
+     );
+    });
+   });
+   return `<h3 class="fuseCh">🌟 大精靈進化</h3><p>打倒精英怪就能收服牠當材料。特定的精靈加上特定的精英怪，就會進化成「大精靈」，召喚時能力更強。精英怪用掉後，回到那張地圖還能再挑戰。（已進化 ${Object.keys(e.bigSp).length}/${Object.keys(BIG_OF).length}）</p><div class="col">${rows.join("")}</div>`;
+  },
+  evolve(id) {
+   const e = G.state,
+    r = BIG_OF[id];
+   if (!r) return;
+   if (!e.spirits.includes(id)) return (Music.sfx("buzz"), toast("還沒有這隻精靈"));
+   if (e.bigSp[id]) return toast("已經進化過了");
+   if (!((e.eliteMat || {})[r.elite] > 0)) return (Music.sfx("buzz"), toast("還沒有收服精英怪「" + MONSTERS[r.elite].name + "」"));
+   (e.eliteMat[r.elite]--, (e.bigSp[id] = 1));
+   const b = bigSpirit(id);
+   (Music.sfx("summon"),
+    Panel.open(
+     `<div class="fusefx"><div class="row" style="justify-content:center"><div class="fsp spin">${Art.spirit(id, !1)}</div><span class="plus">＋</span><div class="fsp spin">${Art.monster(MONSTERS[r.elite].art)}</div></div><div class="fbig bigfx">${Art.spirit(id, !0)}</div><h2>🌟 進化成 ${esc(b.name)}！</h2><p>${rubyText(r.why)}</p><p class="muted">${esc(b.desc.split("【大精靈】")[1] || "")}</p><div class="row"><span class="sp"></span><button class="btn" id="fuOk">好</button></div></div>`,
+    ),
+    Music.sfx("lvup"),
+    ($("#fuOk").onclick = () => G.openMenu("fuse")),
+    G.save && G.save());
+  },
   openMenu(t) {
    (Engine.pause(), Music.sfx("menu"), (t = t || "party"));
    const e = G.state;
-   ((e.fused = e.fused || {}), "head" in e.equip || (e.equip.head = null));
+   ((e.fused = e.fused || {}), (e.bigSp = e.bigSp || {}), (e.eliteMat = e.eliteMat || {}), "head" in e.equip || (e.equip.head = null));
    const a = (t, e, a) =>
      `<div class="item icard">${Icons.html(t, 52)}<div class="ib"><b>${esc(ITEMS[t].name)}</b> <span class="muted">×${e}</span>${"key" === ITEMS[t].kind ? ' <small class="keytag">重要</small>' : ""}<div class="muted">${esc(ITEMS[t].desc)}</div>${a || ""}</div></div>`,
     s = (t, e, a) =>
@@ -1113,14 +1160,14 @@ const G = {
      a = { atk: "攻擊", heal: "回復", mp: "補心力", buff: "強化", shield: "護盾" };
     i = `<p>迷思怪被你說服後會變成精靈。最多帶 3 隻上場，每場戰鬥每隻召喚一次；精靈兩兩搭配還能「合成」新道具和特殊裝備。（${e.spirits.length}/${t.length}）</p><div class="grid">${t
      .map((t) => {
-      const s = SPIRITS[t];
+      const s = spiritOf(t);
       return e.spirits.includes(t)
        ? `<div class="item spcard ${e.spiritEq.includes(t) ? "eq" : ""}"><div class="row"><div style="width:64px">${n(t)}</div><div><b>${s.name}</b> <span class="tag">${a[s.kind]}</span>${s.el ? ` <span class="tag e-${s.el}">${ELEM[s.el]}</span>` : ""}<div class="muted">${esc(s.desc)}</div></div></div><button class="btn small" data-sp="${t}">${e.spiritEq.includes(t) ? "讓牠休息" : "帶上場"}</button></div>`
        : `<div class="item spcard locked"><div class="row"><div style="width:64px" class="sil">${n(t)}</div><div><b>？？？</b><div class="muted">說服第 ${MONSTERS[s.from].myth.ch} 章的迷思怪「${esc(MONSTERS[s.from].name)}」</div></div></div></div>`;
      })
      .join("")}</div>`;
    } else if ("fuse" === t)
-    i = `<p>選兩隻精靈，加上素材，就能合成新道具。精靈不會消失。可以重複合成的道具標著「🔁」；裝備只能合成一次，✨ 特殊裝備商店買不到。（已解鎖 ${RECIPES.filter((t) => t.sp.every((t) => e.spirits.includes(t))).length}/${RECIPES.length}）</p><div class="col">${RECIPES.map((t) => [t, Math.max(...t.sp.map((t) => (MYTHS[SPIRITS[t].from] || {}).ch || 1))]).sort((t, e) => t[1] - e[1]).map(
+    i = G.evoHtml() + `<h3 class="fuseCh">🧪 道具合成</h3><p>選兩隻精靈，加上素材，就能合成新道具。精靈不會消失。可以重複合成的道具標著「🔁」；裝備只能合成一次，✨ 特殊裝備商店買不到。（已解鎖 ${RECIPES.filter((t) => t.sp.every((t) => e.spirits.includes(t))).length}/${RECIPES.length}）</p><div class="col">${RECIPES.map((t) => [t, Math.max(...t.sp.map((t) => (MYTHS[SPIRITS[t].from] || {}).ch || 1))]).sort((t, e) => t[1] - e[1]).map(
      ([t, ch], k, arr) => {
       const hd = !k || arr[k - 1][1] !== ch ? `<h3 class="fuseCh">${esc(CH_NAMES[ch] || "")}</h3>` : "";
       const a = ITEMS[t.out],
@@ -1255,6 +1302,9 @@ const G = {
        Music.sfx("heal"),
        G.openMenu("items"));
      };
+    }),
+    $$("[data-evo]", r).forEach((t) => {
+     t.onclick = () => G.evolve(t.dataset.evo);
     }),
     $$("[data-fuse]", r).forEach((t) => {
      t.onclick = () => G.fuse(t.dataset.fuse);

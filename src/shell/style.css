@@ -1082,3 +1082,16 @@ body.qon #ttWin::before{content:"⏹";font-size:15px;line-height:34px;display:bl
 #stageBg .cnsfx{position:absolute;right:6%;top:9%;font-family:"Noto Serif TC",serif;font-weight:900;font-size:clamp(20px,3.4vw,40px);color:#fff6e0;-webkit-text-stroke:1.5px #3a2a1a;text-shadow:0 3px 0 #3a2a1a,0 0 14px #0008;transform:rotate(-6deg);pointer-events:none;opacity:0;max-width:60%;text-align:right}
 #stageBg .cnsfx.pop{animation:sfxPop 2.6s ease-out both}
 @keyframes sfxPop{0%{opacity:0;transform:rotate(-6deg) scale(.6)}12%{opacity:1;transform:rotate(-6deg) scale(1.12)}22%{transform:rotate(-6deg) scale(1)}75%{opacity:1}100%{opacity:0}}
+
+/* ---------- 大精靈 ---------- */
+.bigsp{position:relative;width:100%;filter:drop-shadow(0 0 6px #ffd25a) drop-shadow(0 0 14px rgba(255,190,70,.55));animation:bigGlow 2.4s ease-in-out infinite}
+.bigsp>.amon,.bigsp>svg{transform:scale(1.08)}
+.bigsp-crown{position:absolute;top:-4px;right:-4px;font-style:normal;font-weight:900;font-size:13px;line-height:20px;width:20px;height:20px;text-align:center;border-radius:50%;background:linear-gradient(#ffe27a,#e8a020);color:#4a2e1c;box-shadow:0 0 0 1.5px #4a2e1c,0 2px 0 rgba(74,46,28,.5)}
+@keyframes bigGlow{50%{filter:drop-shadow(0 0 10px #ffe27a) drop-shadow(0 0 22px rgba(255,190,70,.8))}}
+.fsp .amon,.fsp .bigsp{width:52px}
+.fusefx .fsp .amon,.fusefx .fsp .bigsp{width:80px}
+.fbig.bigfx{width:150px;height:150px}.fbig.bigfx .bigsp{width:150px}.fbig.bigfx .bigsp-crown{width:34px;height:34px;line-height:34px;font-size:20px}
+.fout.bigout{background:radial-gradient(circle,rgba(255,210,90,.35),transparent 70%)!important}
+.elitem .amon{filter:drop-shadow(0 0 4px #e8a020)}
+.fsp.sil .amon,.fsp.sil .bigsp{filter:brightness(0) opacity(.35)}
+.fuse.evo.ready{outline:3px solid #e8a020}

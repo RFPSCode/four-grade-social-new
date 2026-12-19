@@ -371,6 +371,51 @@ const RECIPES = [
   { id: "r_quill", sp: ["sp_m5d", "sp_m3d"], mats: { gear: 1, calpage: 2 }, out: "quill", why: "不同的曆法記錄不同的時間：把它們都寫下來，就是四時羽筆。" },
   { id: "r_ring", sp: ["sp_m5b", "sp_m2f"], mats: { gear: 1, flag: 1 }, out: "seasonring", why: "欣賞不同文化的節日，世界才有四季。" },
  ];
+// ---------- 大精靈進化：精靈 ＋ 打倒的精英怪 ----------
+// 每打倒一次精英怪，就得到一隻「精英怪」當合成材料（精英怪之後回到那張地圖還會再出現，可以再挑戰）。
+const ELITE_FUSE = {
+  muteowl: [
+   { sp: "sp_m1f", why: "封口梟吞掉的祭歌，被刺球精一顆一顆刺破放了出來：排灣族的五年祭又能迎接祖靈了。" },
+   { sp: "sp_m1a", why: "封口梟不再封住別人的禱詞：聽見不同信仰的祈求，和鄰精的包容變得更大。" },
+  ],
+  dozer: [
+   { sp: "sp_m2f", why: "推土犬胸口的拆除令換成了各國小吃的招牌：多元文化讓老街更熱鬧，不是更危險。" },
+   { sp: "sp_m2a", why: "推土犬學會守在騎樓下替行人擋雨：騎樓是讓顧客和行人遮陽避雨的地方。" },
+  ],
+  sundial: [
+   { sp: "sp_m3d", why: "停晷蟹的影子重新跟著太陽走，刻進布農族的木刻畫曆：播種、打獵都有自己的時間。" },
+   { sp: "sp_m3b", why: "日晷的影子從春走到冬：插秧、施肥、收割，傳統農事配合四季變化。" },
+  ],
+  greymoon: [
+   { sp: "sp_m4e", why: "灰月兔想起每個族群都有自己的祭典：卑南族的大獵祭傳承狩獵技巧。" },
+   { sp: "sp_m4f", why: "灰月兔的月亮重新變圓：除夕圍爐、中秋賞月，節日讓家人團圓。" },
+  ],
+  pendulum: [
+   { sp: "sp_m5c", why: "沉默鐘擺重新擺動，敲出耶誕鐘聲：認識受西方文化影響的宗教節日。" },
+   { sp: "sp_m5b", why: "鐘擺擺向世界各地：參與不同文化的節日，欣賞並尊重多元文化。" },
+  ],
+ };
+const BIG_OF = {};
+Object.keys(ELITE_FUSE).forEach((el) => ELITE_FUSE[el].forEach((r) => (BIG_OF[r.sp] = Object.assign({ elite: el }, r))));
+function bigSpirit(id) {
+ const b = SPIRITS[id];
+ if (!b) return b;
+ const s = Object.assign({}, b, { name: "大" + b.name, big: 1, base: id });
+ let plus = "";
+ if (b.kind === "atk") ((s.pow = Math.round(b.pow * 1.6 * 100) / 100), (plus = "攻擊威力提升到 1.6 倍。"));
+ else if (b.kind === "heal") ((s.pow = Math.min(0.9, Math.round(b.pow * 1.7 * 100) / 100)), (s.all = 1), (s.mpBonus = 8), (plus = "回復全隊更多體力，還會補 8 點心力。"));
+ else if (b.kind === "mp") ((s.pow = Math.round(b.pow * 1.7)), (plus = "補充更多心力。"));
+ else if (b.kind === "buff") ((s.turns = 5), (s.both = 1), (plus = "全隊攻擊和防禦一起提升 5 回合。"));
+ else if (b.kind === "shield") ((s.guardBuff = 1), (plus = "擋下特殊攻擊，還讓全隊防禦提升 3 回合。"));
+ s.desc = b.desc + "【大精靈】" + plus;
+ return s;
+}
+function isBigSp(id) {
+ return !!("undefined" != typeof G && G.state && G.state.bigSp && G.state.bigSp[id]);
+}
+function spiritOf(id) {
+ return isBigSp(id) ? bigSpirit(id) : SPIRITS[id];
+}
 const BOSS_INFO = {
   statue: {
    weak: "信仰、真相",

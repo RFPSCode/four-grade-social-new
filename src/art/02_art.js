@@ -475,11 +475,16 @@ const Art = (() => {
   },
   monsterKey: (t) => (MONART[t] ? MONART[t][0] : "undefined" != typeof ASSET && ASSET.has("m_" + t) ? "m_" + t : null),
   monsterFilter: (t) => (MONART[t] ? MONART[t][1] || "" : ""),
-  spirit: function (sp) {
+  spirit: function (sp, forceBig) {
+   const big = null != forceBig ? forceBig : "undefined" != typeof isBigSp && isBigSp(sp);
    const a = SPART[sp] || ["s_" + sp];
-   if ( "undefined" != typeof ASSET && ASSET.has(a[0])) return `<div class="amon">${ASSET.img(a[0], "", a[1] ? `style="filter:${a[1]}"` : "")}</div>`;
-   const S = "undefined" != typeof SPIRITS && SPIRITS[sp];
-   return S ? this.monster(MONSTERS[S.from].art) : "";
+   let h = "";
+   if ("undefined" != typeof ASSET && ASSET.has(a[0])) h = `<div class="amon">${ASSET.img(a[0], "", a[1] ? `style="filter:${a[1]}"` : "")}</div>`;
+   else {
+    const S = "undefined" != typeof SPIRITS && SPIRITS[sp];
+    h = S ? this.monster(MONSTERS[S.from].art) : "";
+   }
+   return big && h ? `<div class="bigsp">${h}<i class="bigsp-crown">大</i></div>` : h;
   },
   body: (id) => ("undefined" != typeof ASSET && ASSET.has("body_" + id) ? ASSET.img("body_" + id, "abody") : ""),
   chibi: function () {

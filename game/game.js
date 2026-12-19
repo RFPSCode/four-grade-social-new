@@ -2152,11 +2152,16 @@ const Art = (() => {
   },
   monsterKey: (t) => (MONART[t] ? MONART[t][0] : "undefined" != typeof ASSET && ASSET.has("m_" + t) ? "m_" + t : null),
   monsterFilter: (t) => (MONART[t] ? MONART[t][1] || "" : ""),
-  spirit: function (sp) {
+  spirit: function (sp, forceBig) {
+   const big = null != forceBig ? forceBig : "undefined" != typeof isBigSp && isBigSp(sp);
    const a = SPART[sp] || ["s_" + sp];
-   if ( "undefined" != typeof ASSET && ASSET.has(a[0])) return `<div class="amon">${ASSET.img(a[0], "", a[1] ? `style="filter:${a[1]}"` : "")}</div>`;
-   const S = "undefined" != typeof SPIRITS && SPIRITS[sp];
-   return S ? this.monster(MONSTERS[S.from].art) : "";
+   let h = "";
+   if ("undefined" != typeof ASSET && ASSET.has(a[0])) h = `<div class="amon">${ASSET.img(a[0], "", a[1] ? `style="filter:${a[1]}"` : "")}</div>`;
+   else {
+    const S = "undefined" != typeof SPIRITS && SPIRITS[sp];
+    h = S ? this.monster(MONSTERS[S.from].art) : "";
+   }
+   return big && h ? `<div class="bigsp">${h}<i class="bigsp-crown">大</i></div>` : h;
   },
   body: (id) => ("undefined" != typeof ASSET && ASSET.has("body_" + id) ? ASSET.img("body_" + id, "abody") : ""),
   chibi: function () {
@@ -7532,6 +7537,51 @@ const RECIPES = [
   { id: "r_quill", sp: ["sp_m5d", "sp_m3d"], mats: { gear: 1, calpage: 2 }, out: "quill", why: "不同的曆法記錄不同的時間：把它們都寫下來，就是四時羽筆。" },
   { id: "r_ring", sp: ["sp_m5b", "sp_m2f"], mats: { gear: 1, flag: 1 }, out: "seasonring", why: "欣賞不同文化的節日，世界才有四季。" },
  ];
+// ---------- 大精靈進化：精靈 ＋ 打倒的精英怪 ----------
+// 每打倒一次精英怪，就得到一隻「精英怪」當合成材料（精英怪之後回到那張地圖還會再出現，可以再挑戰）。
+const ELITE_FUSE = {
+  muteowl: [
+   { sp: "sp_m1f", why: "封口梟吞掉的祭歌，被刺球精一顆一顆刺破放了出來：排灣族的五年祭又能迎接祖靈了。" },
+   { sp: "sp_m1a", why: "封口梟不再封住別人的禱詞：聽見不同信仰的祈求，和鄰精的包容變得更大。" },
+  ],
+  dozer: [
+   { sp: "sp_m2f", why: "推土犬胸口的拆除令換成了各國小吃的招牌：多元文化讓老街更熱鬧，不是更危險。" },
+   { sp: "sp_m2a", why: "推土犬學會守在騎樓下替行人擋雨：騎樓是讓顧客和行人遮陽避雨的地方。" },
+  ],
+  sundial: [
+   { sp: "sp_m3d", why: "停晷蟹的影子重新跟著太陽走，刻進布農族的木刻畫曆：播種、打獵都有自己的時間。" },
+   { sp: "sp_m3b", why: "日晷的影子從春走到冬：插秧、施肥、收割，傳統農事配合四季變化。" },
+  ],
+  greymoon: [
+   { sp: "sp_m4e", why: "灰月兔想起每個族群都有自己的祭典：卑南族的大獵祭傳承狩獵技巧。" },
+   { sp: "sp_m4f", why: "灰月兔的月亮重新變圓：除夕圍爐、中秋賞月，節日讓家人團圓。" },
+  ],
+  pendulum: [
+   { sp: "sp_m5c", why: "沉默鐘擺重新擺動，敲出耶誕鐘聲：認識受西方文化影響的宗教節日。" },
+   { sp: "sp_m5b", why: "鐘擺擺向世界各地：參與不同文化的節日，欣賞並尊重多元文化。" },
+  ],
+ };
+const BIG_OF = {};
+Object.keys(ELITE_FUSE).forEach((el) => ELITE_FUSE[el].forEach((r) => (BIG_OF[r.sp] = Object.assign({ elite: el }, r))));
+function bigSpirit(id) {
+ const b = SPIRITS[id];
+ if (!b) return b;
+ const s = Object.assign({}, b, { name: "大" + b.name, big: 1, base: id });
+ let plus = "";
+ if (b.kind === "atk") ((s.pow = Math.round(b.pow * 1.6 * 100) / 100), (plus = "攻擊威力提升到 1.6 倍。"));
+ else if (b.kind === "heal") ((s.pow = Math.min(0.9, Math.round(b.pow * 1.7 * 100) / 100)), (s.all = 1), (s.mpBonus = 8), (plus = "回復全隊更多體力，還會補 8 點心力。"));
+ else if (b.kind === "mp") ((s.pow = Math.round(b.pow * 1.7)), (plus = "補充更多心力。"));
+ else if (b.kind === "buff") ((s.turns = 5), (s.both = 1), (plus = "全隊攻擊和防禦一起提升 5 回合。"));
+ else if (b.kind === "shield") ((s.guardBuff = 1), (plus = "擋下特殊攻擊，還讓全隊防禦提升 3 回合。"));
+ s.desc = b.desc + "【大精靈】" + plus;
+ return s;
+}
+function isBigSp(id) {
+ return !!("undefined" != typeof G && G.state && G.state.bigSp && G.state.bigSp[id]);
+}
+function spiritOf(id) {
+ return isBigSp(id) ? bigSpirit(id) : SPIRITS[id];
+}
 const BOSS_INFO = {
   statue: {
    weak: "信仰、真相",
@@ -10941,7 +10991,7 @@ const Engine = (() => {
        (l(t.x, t.y), u.push(et(t.id, t.x, t.y, { myth: 1, home: [t.x, t.y] })));
      }),
      (h.elites || []).forEach((t) => {
-      G.state.flags["elite_" + t.id] || (l(t.x, t.y), u.push(et(t.id, t.x, t.y, { elite: 1, home: [t.x, t.y] })));
+      (l(t.x, t.y), u.push(et(t.id, t.x, t.y, { elite: 1, home: [t.x, t.y], rematch: !!G.state.flags["elite_" + t.id] })));
      }),
      (h.spawns || []).forEach((t) => {
       for (let s = 0; s < t.n; s++)
@@ -12541,7 +12591,7 @@ const Battle3D = (() => {
      Post.render(t, e),
      h && h());
    },
-   summon: async function (e) {
+   summon: async function (e, big) {
     const a = new THREE.Vector3(0.6, 0, 2.3);
     (N(a.clone().add(new THREE.Vector3(0, 0.8, 0)), 2.8, 4, 0.4),
      await U(0.35),
@@ -12550,7 +12600,8 @@ const Battle3D = (() => {
      et(a, "#e8d0ff", 7, 1.4),
      Music.sfx("summon"),
      await U(0.35));
-    const s = MonModel.build(e, 1.6),
+    big && (tt(a, "#ffd25a", 4.2, 2.2), et(a, "#fff0a0", 10, 1.8), q(a.clone().add(new THREE.Vector3(0, 1.2, 0)), ["#ffd25a", "#fff6cf", "#ffb347"], 28, 3.2));
+    const s = MonModel.build(e, big ? 2.4 : 1.6),
      o = new THREE.Group();
     o.add(s);
     const n = Engine.shadowBlob(1.3);
@@ -15997,7 +16048,7 @@ const Battle = (() => {
           const t = await T(
            i.map((t) => [
             t,
-            SPIRITS[t].name + "：" + SPIRITS[t].desc,
+            (isBigSp(t) ? "🌟" : "") + spiritOf(t).name + "：" + spiritOf(t).desc,
             `<span class="pr-mon">${Art.spirit(t)}</span>`,
            ]),
           );
@@ -16291,20 +16342,20 @@ const Battle = (() => {
     return (b("交涉失敗！"), Music.sfx("buzz"), await a(600), "resist");
    }
    if ("spirit" === r.c) {
-    const n = SPIRITS[r.s];
+    const n = spiritOf(r.s);
     t.used[r.s] = 1;
     const i = o().filter((t) => !t.md.talkOnly)[0] || o()[0];
     let l = !0;
     if ("atk" === n.kind && ((l = await H(e, i, "召喚 " + n.name)), !t)) return "normal";
     (Music.sfx("summon"), b(`召喚 ${n.name}！${n.desc}`), g(`✨ ${n.name} 登場！`, !!n.all));
-    const d = Engine.renderer && Battle3D.active ? await Battle3D.summon(MONSTERS[n.from].art) : null,
+    const d = Engine.renderer && Battle3D.active ? await Battle3D.summon(MONSTERS[n.from].art, n.big) : null,
      f = async (t) => (d && (await a(250), b(`${n.name} 完成任務，回去了。`), await Battle3D.flyAway(d)), t);
     if ((await a(d ? 400 : 800), n.temp && G.changeTemp(n.temp), "shield" === n.kind))
-     return ((t.mirrorShield = 1), f("normal"));
+     return ((t.mirrorShield = 1), n.guardBuff && ((t.buff.def = 4), b("大精靈的守護：全隊防禦提升！")), f("normal"));
     if ("buff" === n.kind)
      return (
-      (t.buff[n.stat] = n.turns + 1),
-      b("atk" === n.stat ? "全隊攻擊提升！" : "全隊防禦提升！"),
+      n.both ? ((t.buff.atk = n.turns + 1), (t.buff.def = n.turns + 1)) : (t.buff[n.stat] = n.turns + 1),
+      b(n.both ? "全隊攻擊和防禦一起提升！" : "atk" === n.stat ? "全隊攻擊提升！" : "全隊防禦提升！"),
       Music.sfx("heal"),
       await a(700),
       f("normal")
@@ -16318,7 +16369,7 @@ const Battle = (() => {
        const e = G.stats(t),
         a = G.state.members[t];
        ("heal" === n.kind
-        ? (a.hp = Math.min(e.hp, a.hp + Math.round(e.hp * n.pow) + 5))
+        ? ((a.hp = Math.min(e.hp, a.hp + Math.round(e.hp * n.pow) + 5)), n.mpBonus && (a.mp = Math.min(e.mp, a.mp + n.mpBonus)))
         : (a.mp = Math.min(e.mp, a.mp + n.pow)),
         Engine.renderer && Battle3D.heal(t),
         M(t, "heal" === n.kind ? "+回復" : "+心力", "heal"));
@@ -18249,6 +18300,8 @@ const G = {
    batt: 0,
    spirits: [],
    spiritEq: [],
+   bigSp: {},
+   eliteMat: {},
    dex: {},
    flags: {},
    seen: {},
@@ -18768,7 +18821,12 @@ const G = {
        title: s.myth ? "迷思怪：" + s.name : s.elite ? "精英：" + s.name : 2 === t.rank ? "⚠ 兇暴的敵人" : null,
       });
      "win" === i
-      ? (Engine.removeEnt(t), s.elite && (G.state.flags["elite_" + t.id] = 1))
+      ? (Engine.removeEnt(t),
+        s.elite &&
+         ((G.state.flags["elite_" + t.id] = 1),
+         (G.state.eliteMat = G.state.eliteMat || {}),
+         (G.state.eliteMat[t.id] = (G.state.eliteMat[t.id] || 0) + 1),
+         toast(`⭐ 收服了精英怪「${s.name}」！可以在「選單 → 合成」讓精靈進化成大精靈。（離開這張地圖再回來，牠還會再出現）`, 4200)))
       : "flee" === i && (t.x = t.home ? t.home[0] : t.x);
     }));
   },
@@ -19229,10 +19287,50 @@ const G = {
    (Music.sfx("lvup"),
     ($("#fuOk").onclick = () => G.openMenu(["weapon", "suit", "head", "acc"].includes(o.kind) ? "equip" : "fuse")));
   },
+  evoHtml() {
+   const e = G.state,
+    em = e.eliteMat || {},
+    rows = [];
+   Object.keys(ELITE_FUSE).forEach((el) => {
+    const M = MONSTERS[el],
+     seen = !!(e.flags["elite_" + el] || em[el] || e.dex[el]);
+    ELITE_FUSE[el].forEach((r) => {
+     const sp = SPIRITS[r.sp],
+      has = e.spirits.includes(r.sp),
+      done = !!e.bigSp[r.sp],
+      ok = has && (em[el] || 0) > 0,
+      known = has || seen,
+      big = bigSpirit(r.sp);
+     rows.push(
+      `<div class="item fuse evo ${done ? "done" : ok ? "ready" : ""}"><div class="row frow"><div class="fsp ${has ? "" : "sil"}">${Art.spirit(r.sp, !1)}<small>${has ? esc(sp.name) : "？？？"}</small></div><span class="plus">＋</span><div class="fsp elitem ${(em[el] || 0) > 0 ? "" : "sil"}">${Art.monster(M.art)}<small>⭐${seen ? esc(M.name) : "？？？"} ${em[el] || 0}/1</small></div><span class="plus">⇒</span><div class="fout bigout"><div class="fsp">${known ? Art.spirit(r.sp, !0) : '<span style="font-size:36px">？</span>'}</div><small>${known ? "🌟" + esc(big.name) : "？？？"}</small></div></div>` +
+       (known ? `<div class="muted">${rubyText(r.why)}</div><div class="muted">${esc(big.desc.split("【大精靈】")[1] || "")}</div>` : `<div class="muted">說服第 ${(MYTHS[sp.from] || {}).ch || ""} 章的迷思怪、打倒那一章的精英怪，就會知道進化方法。</div>`) +
+       `<div class="row"><span class="sp"></span>${done ? '<span class="tag">已進化</span>' : `<button class="btn small" data-evo="${r.sp}" ${ok ? "" : 'aria-disabled="true"'}>進化</button>`}</div></div>`,
+     );
+    });
+   });
+   return `<h3 class="fuseCh">🌟 大精靈進化</h3><p>打倒精英怪就能收服牠當材料。特定的精靈加上特定的精英怪，就會進化成「大精靈」，召喚時能力更強。精英怪用掉後，回到那張地圖還能再挑戰。（已進化 ${Object.keys(e.bigSp).length}/${Object.keys(BIG_OF).length}）</p><div class="col">${rows.join("")}</div>`;
+  },
+  evolve(id) {
+   const e = G.state,
+    r = BIG_OF[id];
+   if (!r) return;
+   if (!e.spirits.includes(id)) return (Music.sfx("buzz"), toast("還沒有這隻精靈"));
+   if (e.bigSp[id]) return toast("已經進化過了");
+   if (!((e.eliteMat || {})[r.elite] > 0)) return (Music.sfx("buzz"), toast("還沒有收服精英怪「" + MONSTERS[r.elite].name + "」"));
+   (e.eliteMat[r.elite]--, (e.bigSp[id] = 1));
+   const b = bigSpirit(id);
+   (Music.sfx("summon"),
+    Panel.open(
+     `<div class="fusefx"><div class="row" style="justify-content:center"><div class="fsp spin">${Art.spirit(id, !1)}</div><span class="plus">＋</span><div class="fsp spin">${Art.monster(MONSTERS[r.elite].art)}</div></div><div class="fbig bigfx">${Art.spirit(id, !0)}</div><h2>🌟 進化成 ${esc(b.name)}！</h2><p>${rubyText(r.why)}</p><p class="muted">${esc(b.desc.split("【大精靈】")[1] || "")}</p><div class="row"><span class="sp"></span><button class="btn" id="fuOk">好</button></div></div>`,
+    ),
+    Music.sfx("lvup"),
+    ($("#fuOk").onclick = () => G.openMenu("fuse")),
+    G.save && G.save());
+  },
   openMenu(t) {
    (Engine.pause(), Music.sfx("menu"), (t = t || "party"));
    const e = G.state;
-   ((e.fused = e.fused || {}), "head" in e.equip || (e.equip.head = null));
+   ((e.fused = e.fused || {}), (e.bigSp = e.bigSp || {}), (e.eliteMat = e.eliteMat || {}), "head" in e.equip || (e.equip.head = null));
    const a = (t, e, a) =>
      `<div class="item icard">${Icons.html(t, 52)}<div class="ib"><b>${esc(ITEMS[t].name)}</b> <span class="muted">×${e}</span>${"key" === ITEMS[t].kind ? ' <small class="keytag">重要</small>' : ""}<div class="muted">${esc(ITEMS[t].desc)}</div>${a || ""}</div></div>`,
     s = (t, e, a) =>
@@ -19336,14 +19434,14 @@ const G = {
      a = { atk: "攻擊", heal: "回復", mp: "補心力", buff: "強化", shield: "護盾" };
     i = `<p>迷思怪被你說服後會變成精靈。最多帶 3 隻上場，每場戰鬥每隻召喚一次；精靈兩兩搭配還能「合成」新道具和特殊裝備。（${e.spirits.length}/${t.length}）</p><div class="grid">${t
      .map((t) => {
-      const s = SPIRITS[t];
+      const s = spiritOf(t);
       return e.spirits.includes(t)
        ? `<div class="item spcard ${e.spiritEq.includes(t) ? "eq" : ""}"><div class="row"><div style="width:64px">${n(t)}</div><div><b>${s.name}</b> <span class="tag">${a[s.kind]}</span>${s.el ? ` <span class="tag e-${s.el}">${ELEM[s.el]}</span>` : ""}<div class="muted">${esc(s.desc)}</div></div></div><button class="btn small" data-sp="${t}">${e.spiritEq.includes(t) ? "讓牠休息" : "帶上場"}</button></div>`
        : `<div class="item spcard locked"><div class="row"><div style="width:64px" class="sil">${n(t)}</div><div><b>？？？</b><div class="muted">說服第 ${MONSTERS[s.from].myth.ch} 章的迷思怪「${esc(MONSTERS[s.from].name)}」</div></div></div></div>`;
      })
      .join("")}</div>`;
    } else if ("fuse" === t)
-    i = `<p>選兩隻精靈，加上素材，就能合成新道具。精靈不會消失。可以重複合成的道具標著「🔁」；裝備只能合成一次，✨ 特殊裝備商店買不到。（已解鎖 ${RECIPES.filter((t) => t.sp.every((t) => e.spirits.includes(t))).length}/${RECIPES.length}）</p><div class="col">${RECIPES.map((t) => [t, Math.max(...t.sp.map((t) => (MYTHS[SPIRITS[t].from] || {}).ch || 1))]).sort((t, e) => t[1] - e[1]).map(
+    i = G.evoHtml() + `<h3 class="fuseCh">🧪 道具合成</h3><p>選兩隻精靈，加上素材，就能合成新道具。精靈不會消失。可以重複合成的道具標著「🔁」；裝備只能合成一次，✨ 特殊裝備商店買不到。（已解鎖 ${RECIPES.filter((t) => t.sp.every((t) => e.spirits.includes(t))).length}/${RECIPES.length}）</p><div class="col">${RECIPES.map((t) => [t, Math.max(...t.sp.map((t) => (MYTHS[SPIRITS[t].from] || {}).ch || 1))]).sort((t, e) => t[1] - e[1]).map(
      ([t, ch], k, arr) => {
       const hd = !k || arr[k - 1][1] !== ch ? `<h3 class="fuseCh">${esc(CH_NAMES[ch] || "")}</h3>` : "";
       const a = ITEMS[t.out],
@@ -19478,6 +19576,9 @@ const G = {
        Music.sfx("heal"),
        G.openMenu("items"));
      };
+    }),
+    $$("[data-evo]", r).forEach((t) => {
+     t.onclick = () => G.evolve(t.dataset.evo);
     }),
     $$("[data-fuse]", r).forEach((t) => {
      t.onclick = () => G.fuse(t.dataset.fuse);

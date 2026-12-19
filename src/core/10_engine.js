@@ -1835,7 +1835,7 @@ const Engine = (() => {
        (l(t.x, t.y), u.push(et(t.id, t.x, t.y, { myth: 1, home: [t.x, t.y] })));
      }),
      (h.elites || []).forEach((t) => {
-      G.state.flags["elite_" + t.id] || (l(t.x, t.y), u.push(et(t.id, t.x, t.y, { elite: 1, home: [t.x, t.y] })));
+      (l(t.x, t.y), u.push(et(t.id, t.x, t.y, { elite: 1, home: [t.x, t.y], rematch: !!G.state.flags["elite_" + t.id] })));
      }),
      (h.spawns || []).forEach((t) => {
       for (let s = 0; s < t.n; s++)
@@ -3435,7 +3435,7 @@ const Battle3D = (() => {
      Post.render(t, e),
      h && h());
    },
-   summon: async function (e) {
+   summon: async function (e, big) {
     const a = new THREE.Vector3(0.6, 0, 2.3);
     (N(a.clone().add(new THREE.Vector3(0, 0.8, 0)), 2.8, 4, 0.4),
      await U(0.35),
@@ -3444,7 +3444,8 @@ const Battle3D = (() => {
      et(a, "#e8d0ff", 7, 1.4),
      Music.sfx("summon"),
      await U(0.35));
-    const s = MonModel.build(e, 1.6),
+    big && (tt(a, "#ffd25a", 4.2, 2.2), et(a, "#fff0a0", 10, 1.8), q(a.clone().add(new THREE.Vector3(0, 1.2, 0)), ["#ffd25a", "#fff6cf", "#ffb347"], 28, 3.2));
+    const s = MonModel.build(e, big ? 2.4 : 1.6),
      o = new THREE.Group();
     o.add(s);
     const n = Engine.shadowBlob(1.3);

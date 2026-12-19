@@ -287,7 +287,7 @@ const Battle = (() => {
           const t = await T(
            i.map((t) => [
             t,
-            SPIRITS[t].name + "：" + SPIRITS[t].desc,
+            (isBigSp(t) ? "🌟" : "") + spiritOf(t).name + "：" + spiritOf(t).desc,
             `<span class="pr-mon">${Art.spirit(t)}</span>`,
            ]),
           );
@@ -581,20 +581,20 @@ const Battle = (() => {
     return (b("交涉失敗！"), Music.sfx("buzz"), await a(600), "resist");
    }
    if ("spirit" === r.c) {
-    const n = SPIRITS[r.s];
+    const n = spiritOf(r.s);
     t.used[r.s] = 1;
     const i = o().filter((t) => !t.md.talkOnly)[0] || o()[0];
     let l = !0;
     if ("atk" === n.kind && ((l = await H(e, i, "召喚 " + n.name)), !t)) return "normal";
     (Music.sfx("summon"), b(`召喚 ${n.name}！${n.desc}`), g(`✨ ${n.name} 登場！`, !!n.all));
-    const d = Engine.renderer && Battle3D.active ? await Battle3D.summon(MONSTERS[n.from].art) : null,
+    const d = Engine.renderer && Battle3D.active ? await Battle3D.summon(MONSTERS[n.from].art, n.big) : null,
      f = async (t) => (d && (await a(250), b(`${n.name} 完成任務，回去了。`), await Battle3D.flyAway(d)), t);
     if ((await a(d ? 400 : 800), n.temp && G.changeTemp(n.temp), "shield" === n.kind))
-     return ((t.mirrorShield = 1), f("normal"));
+     return ((t.mirrorShield = 1), n.guardBuff && ((t.buff.def = 4), b("大精靈的守護：全隊防禦提升！")), f("normal"));
     if ("buff" === n.kind)
      return (
-      (t.buff[n.stat] = n.turns + 1),
-      b("atk" === n.stat ? "全隊攻擊提升！" : "全隊防禦提升！"),
+      n.both ? ((t.buff.atk = n.turns + 1), (t.buff.def = n.turns + 1)) : (t.buff[n.stat] = n.turns + 1),
+      b(n.both ? "全隊攻擊和防禦一起提升！" : "atk" === n.stat ? "全隊攻擊提升！" : "全隊防禦提升！"),
       Music.sfx("heal"),
       await a(700),
       f("normal")
@@ -608,7 +608,7 @@ const Battle = (() => {
        const e = G.stats(t),
         a = G.state.members[t];
        ("heal" === n.kind
-        ? (a.hp = Math.min(e.hp, a.hp + Math.round(e.hp * n.pow) + 5))
+        ? ((a.hp = Math.min(e.hp, a.hp + Math.round(e.hp * n.pow) + 5)), n.mpBonus && (a.mp = Math.min(e.mp, a.mp + n.mpBonus)))
         : (a.mp = Math.min(e.mp, a.mp + n.pow)),
         Engine.renderer && Battle3D.heal(t),
         M(t, "heal" === n.kind ? "+回復" : "+心力", "heal"));

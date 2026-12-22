@@ -33,14 +33,27 @@ KIND = {
     '07_myth_monsters_ch3_ch5':           ('mob_', 1.0, 150, 5000, 640),
     '08_existing_general_elite_monsters': ('mob_', 1.0, 150, 5000, 640),
 }
-# 側視方向自動判斷錯的才寫這裡（True＝側視圖臉朝左）
-SIDE_OVERRIDE = {}
+# 側視圖臉朝哪邊（True＝朝左）。自動判斷常常錯（白衣服、對稱的臉），錯了前後就會顛倒：
+# 手上拿在前面的東西跑到背後、多長出鬼影。所以逐張看過後寫死：
+#  - 01～07（新繪製 77 張）一律是「右側側面」（臉朝右）
+#  - 08（專案既有 16 張）依實際圖片
+SIDE_NEW = False
+SIDE_OVERRIDE = {
+    'blamefog': False, 'wallfog': False, 'crane': False,
+    'ashcrow': True, 'muteowl': True, 'dozer': True, 'noonfog': True, 'glaremoth': True, 'sundial': True,
+    'samefog': True, 'dimlantern': True, 'greymoon': True, 'forgetfog': True, 'stopgear': True,
+    'pendulum': True, 'residue': True,
+}
 # 漂浮的怪（霧、蛾等）：模型離地多少（身高比例）；遊戲本身也會上下浮動，這裡維持 0
 FLOAT = {}
 # 幾乎全白、輪廓有缺口的物體：去背時把輪廓內全部補滿
 SOLID = {'sundial', 'forgetfog'}
 # 去背門檻（預設 10）：背景很乾淨的舊 3D 渲染圖可以更低
-THR = {'sundial': 4}
+THR = {'sundial': 4, 'dozer': 6}
+# 舊 3D 渲染截圖（底面灰色陰影會被誤判成地面陰影）：不做地面陰影排除
+NOSHADOW = {'sundial', 'dozer'}
+# 四足動物：用舊版雕刻（前視兩隻腳、側視四隻腳，新的配對規則會把腳弄丟）
+LEGACY = {'dozer'}
 
 
 def main(only=None):
@@ -51,14 +64,14 @@ def main(only=None):
         gid = r['GLB_File'][:-4]
         if only and gid not in only: continue
         pre, H, ny, tris, tex = KIND[r['Category']]
-        _, V = split_thirds(os.path.join(SRC, r['Image_Path']), solid=gid in SOLID, thr=THR.get(gid, 10))
+        _, V = split_thirds(os.path.join(SRC, r['Image_Path']), solid=gid in SOLID, thr=THR.get(gid, 10), shadow=gid not in NOSHADOW)
         nm = ('bldg_' if pre is None else pre) + gid
         M = build(V, H, name=nm, ny=ny, target_tris=tris, tex=tex, float_up=FLOAT.get(gid, 0),
-                  side_left=SIDE_OVERRIDE.get(gid))
+                  side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY)
         out = os.path.join(DST, gid + '.glb')
         rep = export_static(M, out) if pre is None else export(M, out)
         n += 1
-        print(f'{gid:18s} {r["Name_ZH"]:12s} side={"L" if side_faces_left(V)[0] else "R"} {rep}', flush=True)
+        print(f'{gid:18s} {r["Name_ZH"]:12s} side={SIDE_OVERRIDE.get(gid, "auto" if r["Category"].startswith("08") else "R")} {rep}', flush=True)
     print('done', n, 'models', round(time.time() - t0), 's')
 
 

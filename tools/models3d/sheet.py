@@ -3,8 +3,8 @@ import numpy as np
 from scipy import ndimage as ndi
 from seg import load, fg_mask
 
-def split_thirds(path, solid=False, thr=10):
-    im = load(path); m = fg_mask(im, thr=thr, solid=solid)
+def split_thirds(path, solid=False, thr=10, shadow=True):
+    im = load(path); m = fg_mask(im, thr=thr, solid=solid, shadow=shadow)
     H, W = m.shape
     # 相鄰兩個視圖被腳下陰影或道具黏在一起時：在三等分線附近、遮罩最少的那一欄切開
     lab, n = ndi.label(m)

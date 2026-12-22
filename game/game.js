@@ -3457,6 +3457,8 @@ const Models3D = (() => {
   // ===== 依三視圖重建的模型（tools/models3d/build93.py）=====
   // 貼圖＝前／側／背三張原圖；頂點有三組 UV（uv＝正面、uvS＝側面、uvB＝背面）與遮擋補色（_occf/_occs/_occb）。
   // 鏡頭在模型正面 ±62° 只用正面原圖、62°～118° 用側面、其餘用背面（交界約 2°），每個角度看都和三視圖一樣。
+  // 但每個面若幾乎和那張圖的方向垂直（例如從斜後方看時身體的側面），改用最正對它的那張圖，
+  // 不會把圖片邊緣（垂在身旁的鑰匙、手）拉成一長條。
   // 被手臂、道具擋住的身體改用補色，不會出現第二隻手。原圖已畫好明暗 → 法線 75% 朝向鏡頭，光線均勻。
   // VP_TILT：依鏡頭仰角把模型沿視線方向剪切（y' = y/cos(p) + z·tan(p)，p＝仰角×VP_TILT），
   // 從斜上方看時，人物仍像三視圖那樣正對鏡頭站著，不會露出拉長的頭頂；建築用 0（保持真實 3D）。
@@ -3464,11 +3466,11 @@ const Models3D = (() => {
   function applyViewProj(mat, tilt) {
     mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
     mat.userData.vpTilt = tilt || 0;
-    mat.customProgramCacheKey = () => "viewProj3v_" + (tilt || 0);
+    mat.customProgramCacheKey = () => "viewProj3w_" + (tilt || 0);
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", "#include <common>\nattribute vec2 uvS; attribute vec2 uvB; attribute vec4 _occf; attribute vec4 _occs; attribute vec4 _occb;\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;")
-        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvUvF = uv; vUvS = uvS; vUvB = uvB; vOF = _occf; vOS = _occs; vOB = _occb;\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float th = atan(abs(h.x), h.y);\n float wf = 1.0 - smoothstep(1.065, 1.10, th); float wb = smoothstep(2.04, 2.075, th);\n vVW = vec3(wf, max(0.0, 1.0 - wf - wb), wb); }")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvUvF = uv; vUvS = uvS; vUvB = uvB; vOF = _occf; vOS = _occs; vOB = _occb;\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float th = atan(abs(h.x), h.y);\n float wf = 1.0 - smoothstep(1.065, 1.10, th); float wb = smoothstep(2.04, 2.075, th);\n vVW = vec3(wf, max(0.0, 1.0 - wf - wb), wb); vec3 nb = normalize(normal); float an = abs(nb.z), ax = abs(nb.x); float gF = (1.0 - smoothstep(0.22, 0.42, an)) * smoothstep(-0.05, 0.1, ax - an); float gS = (1.0 - smoothstep(0.22, 0.42, ax)) * smoothstep(-0.05, 0.1, an - ax); float mv = (vVW.x + vVW.z) * gF; vVW.x *= 1.0 - gF; vVW.z *= 1.0 - gF; vVW.y += mv; float ms = vVW.y * gS * (1.0 - gF); vVW.y -= ms; if (nb.z >= 0.0) vVW.x += ms; else vVW.z += ms; }")
         .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
         .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
       sh.fragmentShader = sh.fragmentShader

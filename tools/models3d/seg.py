@@ -10,7 +10,7 @@ def bg_color(im):
     b = np.concatenate([im[:8].reshape(-1, 3), im[-8:].reshape(-1, 3), im[:, :8].reshape(-1, 3), im[:, -8:].reshape(-1, 3)])
     return np.median(b, 0)
 
-def fg_mask(im, thr=10, solid=False):   # 水彩紙背景：白衣服、白牆、淡色霧氣都很接近背景色，門檻要低
+def fg_mask(im, thr=10, solid=False, shadow=True):   # 水彩紙背景：白衣服、白牆、淡色霧氣都很接近背景色，門檻要低
     bg = bg_color(im).astype(np.int16)
     d = np.abs(im.astype(np.int16) - bg).max(2)
     hsv = cv2.cvtColor(im, cv2.COLOR_RGB2HSV)
@@ -21,7 +21,9 @@ def fg_mask(im, thr=10, solid=False):   # 水彩紙背景：白衣服、白牆�
     t = (c @ bgf) / (bgf @ bgf)
     resid = np.linalg.norm(c - t[..., None] * bgf, axis=2)
     # 水彩紙背景的陰影常帶一點暖灰（殘差比純變暗大），放寬到 32；只用在物體最低點以下，不會吃到本體
-    shadow = (t > 0.5) & (t < 0.985) & (resid < 32 * t)
+    shadow_ = (t > 0.5) & (t < 0.985) & (resid < 32 * t)
+    # 舊的 3D 渲染截圖：底面是灰色陰影，會被誤判成地面陰影 → 不做陰影排除
+    shadow = shadow_ if shadow else np.zeros_like(shadow_)
     full = (d > thr) | (d > 95)
     core = full & ~shadow
     # 只有「同一欄下方已經沒有物體本體」的陰影色像素才算地面陰影（金屬灰蓋子這種下面還有身體的不算）

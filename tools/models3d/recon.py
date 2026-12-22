@@ -39,7 +39,105 @@ def interval_maps(row, n):
     return c, r
 
 # ---------------------------------------------------------------- 雕刻
-def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25):
+def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None):
+    """F、B：(ny, nx) 前／背（背已左右翻回前視座標）；S：(ny, nz) 側視（+z＝正面）。回傳 (nx, ny, nz) 佔據量。
+
+    每一列：前視的區段（身體、手臂、手上的東西）和側視的區段要「配對」才長出體積。
+    以前是前視每段 × 側視每段全部配對：手上拿的鑰匙、權杖、槳，在前視圖在身體旁邊、在側視圖在身體前面，
+    全部配對就會多長出兩片「鬼影」（身體旁邊一片、身體前面一片）。現在：
+      - 身體（前視含中心那段）× 側視主體
+      - 側視在身體「前面」的細段（手上的東西）× 前視身體旁的細段（寬度相近的那段；左右對稱的兩段＝雙手，都配）
+      - 側視在身體後面的段（馬尾、背包、尾巴）× 前視身體，寬度限制成圓柱
+      - 前視沒配到的細段（垂在身旁的手臂）× 側視主體，深度限制成圓柱
+    """
+    ny, nx = F.shape; nz = S.shape[1]
+    vol = np.zeros((nx, ny, nz), np.float32)
+    X = np.arange(nx)[:, None]; Z = np.arange(nz)[None, :]
+    def split_bridges(M, k=4):
+        n_, w_ = M.shape
+        gap = np.zeros_like(M)
+        for y in range(n_):
+            xs = np.nonzero(M[y])[0]
+            if len(xs) > 1:
+                gap[y, xs[0]:xs[-1] + 1] = ~M[y, xs[0]:xs[-1] + 1]
+        up = np.zeros_like(M); dn = np.zeros_like(M)
+        for d in range(1, k + 1):
+            up[d:] |= gap[:-d]; dn[:-d] |= gap[d:]
+        return M & ~(up & dn)
+    F = split_bridges(F & B); B = np.ones_like(F); S = split_bridges(S)
+
+    def blob(fa, fb, sa, sb, cap_x=None, cap_z=None):
+        cx = (fa + fb - 1) / 2; rx = max(0.5, (fb - fa) / 2)
+        cz = (sa + sb - 1) / 2; rz = max(0.5, (sb - sa) / 2)
+        if cap_x is not None: rx = min(rx, cap_x)
+        if cap_z is not None: rz = min(rz, cap_z)
+        if rx < limb * rz: rz = min(rz, rx * limb_k)   # 細長的東西（手臂、棍子）做成圓柱，不是板子
+        val = np.abs((X - cx) / rx) ** p + np.abs((Z - cz) / rz) ** p
+        m = np.zeros((nx, nz), bool)
+        m[fa:fb, sa:sb] = (val <= 1.0)[fa:fb, sa:sb]
+        return m
+
+    # 軀幹在身高 35%～65% 之間的半寬 W0、半深 D0。每一列的段，中心落在軀幹範圍外的＝「旁邊的東西」
+    # （前視：手臂、手上的東西；側視：手上的東西、馬尾、背包），其他（腳、裙子、帽子）都算身體。
+    def half_size(M, c0):
+        rows = [y for y in range(ny) if M[y].any()]
+        if not rows or c0 is None: return 1e9
+        lo, hi = rows[0], rows[-1]; v = []
+        for y in range(int(lo + 0.35 * (hi - lo)), int(lo + 0.65 * (hi - lo)) + 1):
+            for a_, b_ in intervals(M[y]):
+                if a_ <= c0 < b_: v.append((b_ - a_) / 2)
+        return float(np.median(v)) if v else 1e9
+    # 身體中心：不能用外框中心（手上的槳、權杖會把它拉偏到兩腳之間）。用身高 40%～60% 每列最寬那段的中心中位數
+    def body_center(M, c0):
+        rows = [y for y in range(ny) if M[y].any()]
+        if not rows: return c0
+        lo, hi = rows[0], rows[-1]; v = []
+        for y in range(int(lo + 0.4 * (hi - lo)), int(lo + 0.6 * (hi - lo)) + 1):
+            iv = intervals(M[y])
+            if iv:
+                a_, b_ = max(iv, key=lambda t: t[1] - t[0]); v.append((a_ + b_ - 1) / 2)
+        return float(np.median(v)) if v else c0
+    cx0 = body_center(F, cx0); cz0 = body_center(S, cz0)
+    W0 = half_size(F, cx0); D0 = half_size(S, cz0)
+    def split(iv, c0, R):
+        if c0 is None: return iv, []
+        mid = lambda t: (t[0] + t[1] - 1) / 2
+        return [t for t in iv if abs(mid(t) - c0) <= 1.1 * R], [t for t in iv if abs(mid(t) - c0) > 1.1 * R]
+
+    for y in range(ny):
+        f = F[y]
+        if not f.any() or not S[y].any():
+            continue
+        FB, FO = split(intervals(f), cx0, W0)
+        SB, SO = split(intervals(S[y]), cz0, D0)
+        if not FB: FB, FO = FO, []
+        if not SB: SB, SO = SO, []
+        w = lambda t: t[1] - t[0]
+        mF = max(FB, key=w); mS = max(SB, key=w)
+        occ = np.zeros((nx, nz), bool)
+        for fb in FB:
+            for sb in SB:
+                if fb is mF and sb is mS: occ |= blob(*fb, *sb)
+                elif sb is mS: occ |= blob(*fb, *sb)                                  # 手臂、腿 × 身體深度（細的會自動變圓柱）
+                elif fb is mF: occ |= blob(*fb, *sb, cap_x=max(0.5, w(sb) / 2) * 1.3)  # 馬尾、背包 × 身體寬度 → 圓柱
+        usedF = set(); usedS = set()
+        for j, so in enumerate(SO):
+            cand = sorted(range(len(FO)), key=lambda k: abs(w(FO[k]) - w(so)) / max(w(FO[k]), w(so)))
+            cand = [k for k in cand if max(w(FO[k]), w(so)) <= 4 * min(w(FO[k]), w(so))]
+            if not cand and len(FO) == 1: cand = [0]
+            if cand:
+                occ |= blob(*FO[cand[0]], *so); usedF.add(cand[0]); usedS.add(j)
+        for k, fo in enumerate(FO):
+            if k not in usedF:   # 手上的東西只出現在前視：放在身體深度中央，做成圓的
+                occ |= blob(*fo, *mS, cap_z=max(0.5, w(fo) / 2) * 1.25)
+        for j, so in enumerate(SO):
+            if j not in usedS:   # 只出現在側視：放在身體寬度中央，做成圓的
+                occ |= blob(*mF, *so, cap_x=max(0.5, w(so) / 2) * 1.25)
+        vol[:, y, :] = occ & f[:, None] & S[y][None, :]
+    return vol
+
+# 舊版雕刻（前視每段 × 側視每段全部配對）：四足動物（側視四隻腳、前視兩隻腳）用這個比較完整
+def carve_legacy(F, S, B, p=2.4, limb=0.45, limb_k=1.25):
     """F、B：(ny, nx) 前／背（背已左右翻回前視座標）；S：(ny, nz) 側視。回傳 (nx, ny, nz) 佔據量。"""
     ny, nx = F.shape; nz = S.shape[1]
     vol = np.zeros((nx, ny, nz), np.float32)
@@ -76,7 +174,7 @@ def prep(img, m, Hpx, pad):
     ci[sy0 - Y0:sy1 - Y0, sx0 - X0:sx1 - X0] = img[sy0:sy1, sx0:sx1]
     return ci, cm, (x0 + x1) / 2 - X0
 
-def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True):
+def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False):
     """views: dict front/side/back → (rgb, mask)。回傳網格、貼圖等資料。
     側視圖統一成「臉朝左」；朝右的自動左右翻轉（side_left 可強制指定）。"""
     if side_left is None:
@@ -109,7 +207,7 @@ def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, 
     nS = Sd.shape[1]
     Sz = Sd[:, ::-1]
     czv = nS - 1 - cxS
-    vol = carve(Fd, Sz, Bal, p=p)
+    vol = carve_legacy(Fd, Sz, Bal, p=p) if legacy else carve(Fd, Sz, Bal, p=p, cx0=cxF, cz0=czv)
     vol = np.pad(vol, 2)
     vol = ndi.gaussian_filter(vol, 1.0)
     verts, faces, _, _ = measure.marching_cubes(vol, 0.5)

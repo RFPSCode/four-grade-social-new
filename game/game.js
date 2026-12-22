@@ -3463,15 +3463,22 @@ const Models3D = (() => {
   // VP_TILT：依鏡頭仰角把模型沿視線方向剪切（y' = y/cos(p) + z·tan(p)，p＝仰角×VP_TILT），
   // 從斜上方看時，人物仍像三視圖那樣正對鏡頭站著，不會露出拉長的頭頂；建築用 0（保持真實 3D）。
   // 腳底附近（離地 0.18 以內）剪切逐漸減為 0，腳跟、裙襬後緣不會被壓到地面下。
-  function applyViewProj(mat, tilt) {
-    mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
+  // soft＝人物：身體（頭以外）依「表面朝哪裡」混合前／側／背三張圖（斜看時身體側面用側面圖，不會把正面圖拉長貼上去）；
+  // 頭部維持依鏡頭方向選一張圖（臉不會出現兩組五官）。怪物的臉常畫在身體上，維持原本做法。
+  function applyViewProj(mat, tilt, soft) {
+    mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0, VP_SOFT: soft ? 1 : 0 });
     mat.userData.vpTilt = tilt || 0;
-    mat.customProgramCacheKey = () => "viewProj4_" + (tilt || 0);
+    mat.userData.vpSoft = soft ? 1 : 0;
+    mat.customProgramCacheKey = () => "viewProj6_" + (tilt || 0) + "_" + (soft ? 1 : 0);
     mat.onBeforeCompile = (sh) => {
+      const hp = mat.userData.headPivot || [0, 0, 0];
+      sh.uniforms.uHP = { value: new THREE.Vector3(hp[0], hp[1], hp[2]) };
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec2 uvS; attribute vec2 uvB; attribute vec4 _occf; attribute vec4 _occs; attribute vec4 _occb;\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;")
-        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvUvF = uv; vUvS = uvS; vUvB = uvB; vOF = _occf; vOS = _occs; vOB = _occb;\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float th = atan(abs(h.x), h.y);\n float wf = 1.0 - smoothstep(1.065, 1.10, th); float wb = smoothstep(2.04, 2.075, th);\n vVW = vec3(wf, max(0.0, 1.0 - wf - wb), wb); vec3 nb = normalize(normal); float an = abs(nb.z), ax = abs(nb.x); float gF = (1.0 - smoothstep(0.22, 0.42, an)) * smoothstep(-0.05, 0.1, ax - an); float gS = (1.0 - smoothstep(0.08, 0.2, ax)) * smoothstep(-0.05, 0.1, an - ax); float mv = (vVW.x + vVW.z) * gF; vVW.x *= 1.0 - gF; vVW.z *= 1.0 - gF; vVW.y += mv; float ms = vVW.y * gS * (1.0 - gF); vVW.y -= ms; if (nb.z >= 0.0) vVW.x += ms; else vVW.z += ms; }")
+        .replace("#include <common>", "#include <common>\nuniform vec3 uHP; float hA; float hWt;\nattribute vec2 uvS; attribute vec2 uvB; attribute vec4 _occf; attribute vec4 _occs; attribute vec4 _occb;\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nhA = 0.0; hWt = 0.0;\nvUvF = uv; vUvS = uvS; vUvB = uvB; vOF = _occf; vOS = _occs; vOB = _occb;\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float th = atan(abs(h.x), h.y);\n float wf = 1.0 - smoothstep(1.065, 1.10, th); float wb = smoothstep(2.04, 2.075, th);\n vVW = vec3(wf, max(0.0, 1.0 - wf - wb), wb); vec3 nb = normalize(normal); float an = abs(nb.z), ax = abs(nb.x); float gF = (1.0 - smoothstep(0.22, 0.42, an)) * smoothstep(-0.05, 0.1, ax - an); float gS = (1.0 - smoothstep(0.08, 0.2, ax)) * smoothstep(-0.05, 0.1, an - ax); float mv = (vVW.x + vVW.z) * gF; vVW.x *= 1.0 - gF; vVW.z *= 1.0 - gF; vVW.y += mv; float ms = vVW.y * gS * (1.0 - gF); vVW.y -= ms; if (nb.z >= 0.0) vVW.x += ms; else vVW.z += ms;\n#if VP_SOFT == 1\n { float cF = max(0.0, h.y), cB = max(0.0, -h.y), cS = abs(h.x); float nF = max(0.0, nb.z), nB = max(0.0, -nb.z), nS = abs(nb.x); vec3 w = vec3(pow(nF + 0.06, 4.0) * pow(cF + 0.06, 3.0) * (0.03 + _occf.a), pow(nS + 0.06, 4.0) * pow(cS + 0.06, 3.0) * (0.03 + _occs.a), pow(nB + 0.06, 4.0) * pow(cB + 0.06, 3.0) * (0.03 + _occb.a)); w /= (w.x + w.y + w.z + 1e-6); float hw = 0.0;\n#ifdef USE_SKINNING\n if (abs(skinIndex.x - 3.0) < 0.5) hw += skinWeight.x; if (abs(skinIndex.y - 3.0) < 0.5) hw += skinWeight.y; if (abs(skinIndex.z - 3.0) < 0.5) hw += skinWeight.z; if (abs(skinIndex.w - 3.0) < 0.5) hw += skinWeight.w;\n#endif\n float ph = atan(h.x, h.y); float t_ = abs(ph); float r_ = t_ < 1.0825 ? clamp((t_ - 0.45) * 0.9, 0.0, 0.55) : (t_ < 2.0575 ? 1.5708 - (1.5708 - t_) * 0.4 : max(t_, 2.2)); hWt = hw; hA = sign(ph) * (t_ - r_) * hw; float th2 = r_; float wf2 = 1.0 - smoothstep(1.065, 1.10, th2); float wb2 = smoothstep(2.04, 2.075, th2); vec3 vH = vec3(wf2, max(0.0, 1.0 - wf2 - wb2), wb2); float mv2 = (vH.x + vH.z) * gF; vH.x *= 1.0 - gF; vH.z *= 1.0 - gF; vH.y += mv2; float ms2 = vH.y * gS * (1.0 - gF); vH.y -= ms2; if (nb.z >= 0.0) vH.x += ms2; else vH.z += ms2; vVW = mix(w, vH, smoothstep(0.3, 0.7, hw)); }\n#endif\n }")
         .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
+        .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n#if VP_SOFT == 1\n{ float c_ = cos(hA), s_ = sin(hA); objectNormal = vec3(objectNormal.x * c_ + objectNormal.z * s_, objectNormal.y, -objectNormal.x * s_ + objectNormal.z * c_); }\n#endif")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\n#if VP_SOFT == 1\n{ float c_ = cos(hA), s_ = sin(hA); vec3 q_ = transformed - uHP; transformed = uHP + vec3(q_.x * c_ + q_.z * s_, q_.y, -q_.x * s_ + q_.z * c_); }\n#endif")
         .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;\nvec4 vp1(sampler2D t, vec2 u, vec4 o) { vec4 c = texture2D(t, u); return vec4(mix(pow(o.rgb, vec3(2.2)), c.rgb, clamp(o.a, 0.0, 1.0)), c.a); }\nvec4 vpTex(sampler2D t) { return vp1(t, vUvF, vOF) * vVW.x + vp1(t, vUvS, vOS) * vVW.y + vp1(t, vUvB, vOB) * vVW.z; }")
@@ -3480,7 +3487,7 @@ const Models3D = (() => {
     // 遊戲裡常 material.clone()（受傷閃光各自獨立）；three 的 clone 不會複製 onBeforeCompile，這裡補上
     mat.clone = function () {
       const c = THREE.MeshToonMaterial.prototype.clone.call(this);
-      return applyViewProj(c, this.userData.vpTilt);
+      return applyViewProj(c, this.userData.vpTilt, this.userData.vpSoft);
     };
     mat.needsUpdate = true;
     return mat;
@@ -3626,7 +3633,7 @@ const Models3D = (() => {
       mat.userData.keep = 1;
       if (m.extras && m.extras.viewProj) {
         // 依三視圖重建的模型：人物、怪物剪切對準鏡頭；建築（名稱 bldg_）保持真實 3D
-        applyViewProj(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6);
+        applyViewProj(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6, !/^(bldg_|mob_|boss_)/.test(m.name || "") && !/^(yan|li|deng)$/.test(m.name || ""));
         mat.userData.keep = 1;
       }
       return mat;
@@ -3698,6 +3705,20 @@ const Models3D = (() => {
       if (nd.mesh != null && nd.skin != null && meshBuilders[nd.mesh].length === 1) {
         const p0 = meshBuilders[nd.mesh][0];
         obj = new THREE.SkinnedMesh(p0.geo, p0.mat);
+        // 頭的轉軸（脖子）：頭骨權重大的頂點最低處、水平置中。人物斜看時頭會轉向鏡頭（見 applyViewProj 的 soft）
+        {
+          const P = p0.geo.attributes.position, SI = p0.geo.attributes.skinIndex, SW = p0.geo.attributes.skinWeight;
+          if (P && SI && SW && p0.mat && p0.mat.userData) {
+            let ymin = 1e9, sx = 0, sz = 0, n = 0;
+            for (let i = 0; i < P.count; i++) {
+              const ji = [SI.getX(i), SI.getY(i), SI.getZ(i), SI.getW(i)], jw = [SW.getX(i), SW.getY(i), SW.getZ(i), SW.getW(i)];
+              let w = 0;
+              for (let k = 0; k < 4; k++) if (Math.round(ji[k]) === 3) w += jw[k];
+              if (w > 0.5) { ymin = Math.min(ymin, P.getY(i)); sx += P.getX(i); sz += P.getZ(i); n++; }
+            }
+            if (n) p0.mat.userData.headPivot = [sx / n, ymin, sz / n];
+          }
+        }
         obj.castShadow = !paintedMat(p0.mat);
         obj.receiveShadow = !paintedMat(p0.mat);
         obj.frustumCulled = false;

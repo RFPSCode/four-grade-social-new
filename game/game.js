@@ -9289,6 +9289,14 @@ const MAPS = (() => {
 
 
 // ==== core/10_engine.js ====
+// 戰鬥中怪物的實際高度（依三視圖重建的 3D 模型，寬胖的怪比較矮；狂暴時會放大）。
+// 招式命中點、粒子、頭頂標籤都用它，不再用「預設大小 sz」猜高度。
+let RAGE_TEX = null;
+function FOE_H(f) {
+  if (!f) return 1.6;
+  const mh = f.m && f.m.userData && f.m.userData.mon && f.m.userData.mon.h;
+  return (mh || 0.82 * (f.sz || 2)) * (f.g ? f.g.scale.y : 1);
+}
 const Post = (() => {
   let t,
    e,
@@ -10288,7 +10296,7 @@ const Engine = (() => {
       t.obj.add(lt(0.8 * a)),
       (t.obj.userData.spr = o),
       (t.obj.userData.model = s),
-      (t.tagH = a + 0.25),
+      (t.tagH = 1.1 * s.userData.mon.h + 0.3),
       (t.tag = (function (t) {
        const e = MONSTERS[t.id],
         a = e.art || t.id;
@@ -10356,7 +10364,7 @@ const Engine = (() => {
        s.add(l),
        (t.obj = s),
        (t.bossFx = { ring: r, pil: l, bs: i }),
-       (t.tagH = 3.3),
+       (t.tagH = 1.1 * n.userData.mon.h + 0.5),
        (t.tag = gt(
         "boss",
         `<span class="mico">${Art.monster(a.art)}</span><span class="mtx">👑 首領・${esc(a.name)}</span>`,
@@ -11524,7 +11532,7 @@ const Battle3D = (() => {
     r = a.sz || 2;
    (n.position.set(
     i.x + (Math.random() - 0.5) * r,
-    i.y + Math.random() * r * 0.6,
+    i.y + Math.random() * FOE_H(a) * 1.05,
     i.z + (Math.random() - 0.5) * r * 0.6,
    ),
     t.add(n));
@@ -11567,7 +11575,7 @@ const Battle3D = (() => {
      fog: !1,
     }),
    );
-   (i.position.copy(s.g.position).add(new THREE.Vector3(0, 0.5 * s.sz, 0.3)),
+   (i.position.copy(s.g.position).add(new THREE.Vector3(0, 0.55 * FOE_H(s), 0.3)),
     t.add(i),
     d.push({
      obj: i,
@@ -11609,8 +11617,8 @@ const Battle3D = (() => {
       ? i.pos.clone().add(new THREE.Vector3(-0.3, 0.9, 0))
       : r
         ? r.g.position.clone().add(new THREE.Vector3(-0.3, 1.1, 0))
-        : f.g.position.clone().add(new THREE.Vector3(0, 0.5 * f.sz, 0)),
-    h = f.g.position.clone().add(new THREE.Vector3(0, 0.5 * f.sz, 0.2)),
+        : f.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(f), 0)),
+    h = f.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(f), 0.2)),
     [m, u] = o ? [h, p] : [p, h],
     colHex = foeId === "statue" ? 0xb49cff : foeId === "shadow" ? 0x9a4dff : foeId === "ji" ? 0xf5cc5a : s || 16774048,
     g = m.distanceTo(u),
@@ -11980,7 +11988,7 @@ const Battle3D = (() => {
   }
   const z = (t) =>
    t.f
-    ? t.f.g.position.clone().add(new THREE.Vector3(0, 0.5 * t.f.sz, 0.2))
+    ? t.f.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(t.f), 0.2))
     : t.p.g.position.clone().add(new THREE.Vector3(0, 0.9, 0.2));
   function A(e, a, s, o, sk) {
    o = o || 0.45;
@@ -12161,7 +12169,7 @@ const Battle3D = (() => {
    ((c.x += n || 0), (c.y += 1.1 + 0.12 * a), (o = { pos: c, look: l, speed: s || 4 }));
   }
   const Q = (t) => (c[t] ? c[t].g.position.clone().add(new THREE.Vector3(0, 0.9, 0)) : null),
-   V = (t) => (l[t] ? l[t].g.position.clone().add(new THREE.Vector3(0, 0.45 * l[t].sz, 0)) : null);
+   V = (t) => (l[t] ? l[t].g.position.clone().add(new THREE.Vector3(0, 0.5 * FOE_H(l[t]), 0)) : null);
   function F(t, e, a) {
    const s = "number" == typeof t ? V(t) : t && t.g ? t.g.position.clone().add(new THREE.Vector3(0, 0.8, 0)) : Q(t);
    s && N(s, 1.1 * (e || 4.2), a || 3.5, "number" == typeof t ? 1.2 : 0.6);
@@ -12325,16 +12333,18 @@ const Battle3D = (() => {
    enrage: async function (e) {
     const a = l[e];
     if (!a) return;
+    // 狂暴化外觀（3D 模型有貼圖，所以要對有貼圖的材質也上色）：
+    //  1. 模型整體染紅、發出一明一暗的紅光（像心跳）
+    //  2. 身後兩層紅色光暈、腳下紅色法陣、紅色點光源照亮周圍
+    //  3. 從腳邊不斷往上竄的火焰與火星
     const s = [];
     a.m.traverse((t) => {
      t.isMesh &&
       t.material &&
       t.material.emissive &&
-      !t.material.map &&
       !1 !== t.material.visible &&
-      ((t.material = t.material.clone()),
-      (t.material.userData.c0 = t.material.color.clone()),
-      (t.material.userData.e0 = t.material.emissive.clone()),
+      (t.material.userData.c0 || ((t.material.userData.c0 = t.material.color.clone()), (t.material.userData.e0 = t.material.emissive.clone())),
+      (t.material.userData.mapped = !!t.material.map),
       s.push(t.material));
     });
     const o = new THREE.Mesh(
@@ -12349,16 +12359,36 @@ const Battle3D = (() => {
      }),
     );
     ((o.rotation.x = -Math.PI / 2), o.position.set(a.g.position.x, 0.05, a.g.position.z), t.add(o));
+    // 身後光暈（徑向漸層，疊加混色；模型本身會擋住中間，只露出外圍一圈紅光）
+    if (!RAGE_TEX) {
+     const cv = document.createElement("canvas");
+     cv.width = cv.height = 128;
+     const cx = cv.getContext("2d"),
+      gr = cx.createRadialGradient(64, 64, 4, 64, 64, 64);
+     (gr.addColorStop(0, "rgba(255,255,255,1)"), gr.addColorStop(0.35, "rgba(255,255,255,0.55)"), gr.addColorStop(1, "rgba(255,255,255,0)"),
+      (cx.fillStyle = gr), cx.fillRect(0, 0, 128, 128));
+     ((RAGE_TEX = new THREE.CanvasTexture(cv)), (RAGE_TEX.userData.keep = 1));
+    }
+    const H = FOE_H(a) / a.g.scale.y,
+     halo = [0xff2a10, 0xff7a20].map((col, i) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: RAGE_TEX, color: col, transparent: !0, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: !1, fog: !1 }));
+      (sp.position.set(0, 0.55 * H, -0.35), sp.scale.setScalar((i ? 1.5 : 2.3) * H), a.g.add(sp));
+      return sp;
+     }),
+     light = new THREE.PointLight(0xff2a10, 0, 7, 1.6);
+    (light.position.set(0, 0.6 * H, 1), a.g.add(light));
     const n = new THREE.Color(2752520),
+     nm = new THREE.Color(1, 0.5, 0.45),
      i = new THREE.Color(12851718);
-    ((a.rage = { mats: s, ring: o, k: 0, emb: 0 }), F(e, 3.4), (m = 0.7));
+    ((a.rage = { mats: s, ring: o, k: 0, emb: 0, fl: 0, halo, light, H }), F(e, 3.4), (m = 0.7));
     const r = a.g.scale.x;
     await b(1.1, (t) => {
      ((a.rage.k = t),
       a.g.scale.setScalar(r * (1 + 0.14 * Math.sin((Math.min(1, 1.4 * t) * Math.PI) / 2))),
-      s.forEach((e) => e.color.copy(e.userData.c0).lerp(n, 0.72 * t)),
+      s.forEach((e) => e.color.copy(e.userData.c0).lerp(e.userData.mapped ? nm : n, (e.userData.mapped ? 0.55 : 0.72) * t)),
       (m = Math.max(m, 0.35 * (1 - t))));
     });
+    a.rage.s0 = a.g.scale.x;
     for (let t = 0; t < 24; t++) $(a, 1.6);
     var c;
     ((m = 0.8), await ((c = 500), new Promise((t) => setTimeout(t, c))), Y && Y(), (a.rage.glow = i));
@@ -12665,7 +12695,7 @@ const Battle3D = (() => {
       fo.bossAura.acc += u;
       if (fo.bossAura.acc > 0.22) {
        fo.bossAura.acc = 0;
-       const bp = fo.g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7 * fo.sz, 0.2 + Math.random() * 0.4 * fo.sz, (Math.random() - 0.5) * 0.5 * fo.sz));
+       const bp = fo.g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7 * fo.sz, 0.15 * FOE_H(fo) + Math.random() * 0.6 * FOE_H(fo), (Math.random() - 0.5) * 0.5 * fo.sz));
        spawnParticles3D(bp, { count: 3, colors: [fo.bossAura.col, "#ffffff"], speed: 0.45, gravity: 1.4, life: 0.9, size: 0.22, flare: !0 });
       }
      }
@@ -12674,7 +12704,7 @@ const Battle3D = (() => {
       l.forEach((a) => {
        const s = a.rage;
        if (!s || !s.mats) return;
-       if (a.dead) return void (s.ring && (t.remove(s.ring), (s.ring = null)));
+       if (a.dead) return void (s.ring && (t.remove(s.ring), (s.ring = null)), s.halo && (s.halo.forEach((sp) => sp.parent && sp.parent.remove(sp)), (s.halo = null)), s.light && (s.light.intensity = 0));
        const o = 0.5 + 0.5 * Math.sin(6 * f);
        if (
         (s.mats.forEach((t) => {
@@ -12687,6 +12717,28 @@ const Battle3D = (() => {
         (s.ring.scale.set(t, t, t), (s.ring.material.opacity = (0.3 + 0.35 * o) * s.k));
        }
        for (s.emb += e; s.emb > 0.07;) ((s.emb -= 0.07), $(a, 1));
+       // 狂暴：心跳般的脈動、光暈與紅光閃爍、腳邊竄起的火焰
+       const hb = Math.pow(Math.max(0, Math.sin(f * 2 * Math.PI * 1.3)), 6);
+       s.s0 && a.g.scale.setScalar(s.s0 * (1 + 0.035 * hb));
+       s.halo &&
+        s.halo.forEach((sp, i) => {
+         ((sp.material.opacity = s.k * (i ? 0.35 + 0.3 * o : 0.28 + 0.22 * hb)), sp.scale.setScalar(s.H * (i ? 1.5 + 0.12 * o : 2.3 + 0.25 * hb)));
+        });
+       s.light && (s.light.intensity = s.k * (1.6 + 1.2 * o + 0.6 * Math.random()));
+       for (s.fl += e; s.fl > 0.11;) {
+        s.fl -= 0.11;
+        const ang = Math.random() * Math.PI * 2,
+         rr = (0.25 + 0.2 * Math.random()) * (a.sz || 2);
+        spawnParticles3D(a.g.position.clone().add(new THREE.Vector3(Math.cos(ang) * rr, 0.1 + Math.random() * 0.3 * s.H, Math.sin(ang) * rr * 0.6)), {
+         count: 3,
+         colors: ["#ff2a12", "#ff7a22", "#ffd37a"],
+         speed: 0.5,
+         gravity: -2.6,
+         life: 0.75,
+         size: 0.32,
+         flare: !0,
+        });
+       }
       });
      })(u),
      st.forEach((t) => {
@@ -13279,7 +13331,7 @@ const Battle3D = (() => {
     const e = l[t];
     if (!e) return null;
     const a = k(e.g.position.clone()),
-     s = k(e.g.position.clone().add(new THREE.Vector3(0, e.sz, 0)));
+     s = k(e.g.position.clone().add(new THREE.Vector3(0, 1.08 * FOE_H(e), 0)));
     return {
      x: a.x,
      y: a.y,
@@ -13324,7 +13376,7 @@ const Battle3D = (() => {
    foeHit: async function (t, e, a) {
     const s = l[t];
     if (!s) return;
-    const o = s.g.position.clone().add(new THREE.Vector3(0, 0.5 * s.sz, 0.3));
+    const o = s.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(s), 0.3));
     (s.mat.emissive.setHex("weak" === e || "crit" === e ? 16769658 : "miss" === e ? 0 : 16777215), B(o, e, a));
     const n = s.g.position.clone(),
      i = "crit" === e;
@@ -13345,7 +13397,7 @@ const Battle3D = (() => {
     if (!e || e.dead) return;
     ((e.dead = !0),
      Music.sfx("die"),
-     x(e.g.position.clone().add(new THREE.Vector3(0, 0.5 * e.sz, 0)), 14192895, 26, 4, 4),
+     x(e.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(e), 0)), 14192895, 26, 4, 4),
      await b(0.6, (t) => {
       ((e.mat.opacity = 1 - t),
        e.mat.emissive.setRGB(0.9 * (1 - t) + 0.3, 0.2, 0.5 * (1 - t)),

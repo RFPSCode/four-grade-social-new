@@ -343,6 +343,10 @@ const Models3D = (() => {
     });
 
     // 骨架：skin 用到的節點做成 Bone，掛 skin 的網格做成 SkinnedMesh，全部建好後再綁定
+    // 依三視圖手繪貼圖的人物、怪物：不投射、不接收光線陰影，只用腳下原本的圓形影子。
+    // （平面手繪的明暗已畫在貼圖裡；斜光拉出的長影子形狀和畫不合，在迷宮牆上會變成奇怪的色塊）
+    // 建築是真正的 3D，照常有陰影。
+    const paintedMat = (m) => !!(m && m.userData && m.userData.vpTilt > 0);
     const jointSet = new Set();
     (gltf.skins || []).forEach((sk) => (sk.joints || []).forEach((j) => jointSet.add(j)));
     const nodeObj = {};
@@ -353,8 +357,8 @@ const Models3D = (() => {
       if (nd.mesh != null && nd.skin != null && meshBuilders[nd.mesh].length === 1) {
         const p0 = meshBuilders[nd.mesh][0];
         obj = new THREE.SkinnedMesh(p0.geo, p0.mat);
-        obj.castShadow = true;
-        obj.receiveShadow = true;
+        obj.castShadow = !paintedMat(p0.mat);
+        obj.receiveShadow = !paintedMat(p0.mat);
         obj.frustumCulled = false;
         skinned.push([obj, nd.skin]);
       } else if (jointSet.has(nodeIdx)) {
@@ -363,8 +367,8 @@ const Models3D = (() => {
         const prims = meshBuilders[nd.mesh];
         if (prims.length === 1) {
           obj = new THREE.Mesh(prims[0].geo, prims[0].mat);
-          obj.castShadow = true;
-          obj.receiveShadow = true;
+          obj.castShadow = !paintedMat(prims[0].mat);
+          obj.receiveShadow = !paintedMat(prims[0].mat);
         } else {
           obj = new THREE.Group();
           prims.forEach((p) => {

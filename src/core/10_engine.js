@@ -438,7 +438,12 @@ const Engine = (() => {
     );
    }));
   const Y = new Set(["tree", "dtree"]);
+  U.p3 = {};
   function U(t, e, a, s, o, n, i) {
+   if (window.Props3D && Props3D.has(e)) {
+    (U.p3[e] || (U.p3[e] = [])).push([a + 0.5, s + 0.5, o, n, i || 0]);
+    return;
+   }
    const r = t[e] || (t[e] = new F()),
     l = a + 0.5,
     c = i || 0;
@@ -833,7 +838,9 @@ const Engine = (() => {
     Object.keys(n).forEach((t) => {
      const e = n[t].mesh(Q(t));
      ((e.castShadow = !0), (e.receiveShadow = !0), (e.customDepthMaterial = V(Q(t).map)), f.add(e));
-    }));
+    }),
+    Object.keys(U.p3).forEach((t) => f.add(Props3D.instanced(t, U.p3[t]))),
+    (U.p3 = {}));
    const b = p.filter((t) => t.water);
    if (b.length) {
     const t = new F();
@@ -880,8 +887,8 @@ const Engine = (() => {
       (t.glow = 1));
     }
     if (t.mill) {
-     const e = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), Q("blades"));
-     (e.position.set(t.x + 0.5, 1.75, t.y + 0.35), f.add(e), (t.mesh = e));
+     const e = window.Props3D && Props3D.has("mill") ? Props3D.make("blades") : new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), Q("blades"));
+     (window.Props3D && Props3D.has("mill") ? e.position.set(t.x + 0.5, 1.38, t.y + 0.82) : e.position.set(t.x + 0.5, 1.75, t.y + 0.35), f.add(e), (t.mesh = e));
     }
     if (
      (t.fire &&
@@ -1050,8 +1057,8 @@ const Engine = (() => {
      if (e) {
       const a = MONSTERS[e],
        s = new THREE.Group(),
-       o = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), Q("lairGate", { emissive: "#552222" }));
-      (o.geometry.translate(0, 1.6, 0), o.position.set(0, 0, -1.4), (o.rotation.x = -0.15), s.add(o));
+       o = window.Props3D && Props3D.has("lairGate") ? Props3D.make("lairGate", 3.2, 2.9) : new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), Q("lairGate", { emissive: "#552222" }));
+      (o.isMesh ? (o.geometry.translate(0, 1.6, 0), o.position.set(0, 0, -1.4), (o.rotation.x = -0.15)) : o.position.set(0, 0, -1.6), s.add(o));
       const n = MonModel.build(a.art, 2.4, { emissive: 2756624 });
       (n.position.set(0, 0, -0.9), s.add(n));
       const i = n;
@@ -3244,8 +3251,8 @@ const Battle3D = (() => {
     ].forEach(([e, a], s) => {
      const o = 1.6 + (s % 3) * 0.4,
       n = 0.75 * o,
-      i = new THREE.Mesh(new THREE.PlaneGeometry(o, n), Engine.propMat(M));
-     (i.position.set(e, n / 2, a), t.add(i));
+      i = window.Props3D && Props3D.has(M) ? Props3D.make(M, o, n) : new THREE.Mesh(new THREE.PlaneGeometry(o, n), Engine.propMat(M));
+     (i.position.set(e, i.isMesh ? n / 2 : 0, a), i.isMesh || (i.rotation.y = "fence" === M ? 0 : 0.7 * s), t.add(i));
     });
     const x = g[s] || ["tree"];
     for (let e = 0; e < 16; e++) {
@@ -3273,11 +3280,13 @@ const Battle3D = (() => {
       const e = "tree" === a || "dtree" === a,
        n = e ? 2.2 : "lampOn" === a ? 0.6 : 1.1,
        i = e ? 3.2 : "lampOn" === a ? 2 : 1.1,
-       r = new THREE.Mesh(new THREE.PlaneGeometry(n, i), Engine.propMat(a));
-      (r.position.set(s, i / 2, o),
-       (r.castShadow = !0),
-       (r.customDepthMaterial = Engine.depthMat(Engine.propMat(a).map)),
-       t.add(r));
+       r = window.Props3D && Props3D.has(a) ? Props3D.make(a, n, i) : new THREE.Mesh(new THREE.PlaneGeometry(n, i), Engine.propMat(a));
+      r.isMesh
+       ? (r.position.set(s, i / 2, o),
+         (r.castShadow = !0),
+         (r.customDepthMaterial = Engine.depthMat(Engine.propMat(a).map)),
+         t.add(r))
+       : (r.position.set(s + 0.6, 0, o + 0.5), (r.rotation.y = e * 1.3), t.add(r));
      }
     }
     if (o.dark)

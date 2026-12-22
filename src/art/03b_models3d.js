@@ -119,6 +119,7 @@ const Models3D = (() => {
   // 被手臂、道具擋住的身體改用補色，不會出現第二隻手。原圖已畫好明暗 → 法線 75% 朝向鏡頭，光線均勻。
   // VP_TILT：依鏡頭仰角把模型沿視線方向剪切（y' = y/cos(p) + z·tan(p)，p＝仰角×VP_TILT），
   // 從斜上方看時，人物仍像三視圖那樣正對鏡頭站著，不會露出拉長的頭頂；建築用 0（保持真實 3D）。
+  // 腳底附近（離地 0.18 以內）剪切逐漸減為 0，腳跟、裙襬後緣不會被壓到地面下。
   function applyViewProj(mat, tilt) {
     mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
     mat.userData.vpTilt = tilt || 0;
@@ -128,7 +129,7 @@ const Models3D = (() => {
         .replace("#include <common>", "#include <common>\nattribute vec2 uvS; attribute vec2 uvB; attribute vec4 _occf; attribute vec4 _occs; attribute vec4 _occb;\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;")
         .replace("#include <uv_vertex>", "#include <uv_vertex>\nvUvF = uv; vUvS = uvS; vUvB = uvB; vOF = _occf; vOS = _occs; vOB = _occb;\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float th = atan(abs(h.x), h.y);\n float wf = 1.0 - smoothstep(1.065, 1.10, th); float wb = smoothstep(2.04, 2.075, th);\n vVW = vec3(wf, max(0.0, 1.0 - wf - wb), wb); }")
         .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
-        .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
+        .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;\nvec4 vp1(sampler2D t, vec2 u, vec4 o) { vec4 c = texture2D(t, u); return vec4(mix(pow(o.rgb, vec3(2.2)), c.rgb, clamp(o.a, 0.0, 1.0)), c.a); }\nvec4 vpTex(sampler2D t) { return vp1(t, vUvF, vOF) * vVW.x + vp1(t, vUvS, vOS) * vVW.y + vp1(t, vUvB, vOB) * vVW.z; }")
         .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= vpTex(map);\n#endif");
@@ -495,6 +496,8 @@ const Models3D = (() => {
           arms,
           cape: found.cape || null,
           wings: null,
+          // 腳底範圍的一半（遊戲單位）：身體前傾、側傾時用來把人往上補，腳尖、腳跟不會陷進地面
+          hw: (Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * sc) / 2,
         },
         h: bh * sc,
       };

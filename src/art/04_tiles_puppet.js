@@ -1673,6 +1673,12 @@ const Puppet = (() => {
      l.arms.forEach((t) => {
       ((t.rotation.x *= 0.55), (t.rotation.z *= 0.6));
      });
+    // 3D 人物的身體以腳底為軸心傾斜：前傾、側傾時腳尖或腳跟會往下，依傾斜量把整個人往上補（倒地動作除外）
+    r.glb &&
+     l.body &&
+     "ko" !== n &&
+     l.parts !== 0 &&
+     (l.body.position.y += 0.7 * (l.hw || 0.2) * (Math.abs(Math.sin(l.body.rotation.x)) + Math.abs(Math.sin(l.body.rotation.z))));
    },
    xray: function (t, e) {
     if (!g) {

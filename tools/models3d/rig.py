@@ -154,7 +154,9 @@ def export(M, path, jpg_quality=82, emissive=False):
     mat = g.material(tex, M['name'])
     if emissive:
         g.j['materials'][mat]['emissiveTexture'] = {"index": tex}; g.j['materials'][mat]['emissiveFactor'] = [0.35, 0.35, 0.35]
-    pos = {1: (0, crotchY, 0), 2: (0, crotchY, 0), 3: (0, neckY, 0), 4: (hipx, crotchY, 0), 5: (-hipx, crotchY, 0),
+    # Hips 放在腳底原點（不是胯下高度）：遊戲的紙偶動作會直接把「身體」的 position.y 設成 0～0.03 的上下晃動，
+    # 若 Hips 原本在胯下高度，整隻人物就會被拉到地面下（陷進地裡）。脊椎、雙腳的關節仍在胯下高度。
+    pos = {1: (0, 0, 0), 2: (0, crotchY, 0), 3: (0, neckY, 0), 4: (hipx, crotchY, 0), 5: (-hipx, crotchY, 0),
            6: (shx, shY, 0), 7: (-shx, shY, 0), 0: (0, 0, 0)}
     parent = {1: 0, 2: 1, 3: 2, 4: 1, 5: 1, 6: 2, 7: 2}
     names = ['Root', 'Hips', 'Spine', 'Head', 'LegL', 'LegR', 'ArmL', 'ArmR']

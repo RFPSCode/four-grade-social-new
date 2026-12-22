@@ -10,7 +10,8 @@ def bg_color(im):
     b = np.concatenate([im[:8].reshape(-1, 3), im[-8:].reshape(-1, 3), im[:, :8].reshape(-1, 3), im[:, -8:].reshape(-1, 3)])
     return np.median(b, 0)
 
-def fg_mask(im, thr=10, solid=False, shadow=True):   # 水彩紙背景：白衣服、白牆、淡色霧氣都很接近背景色，門檻要低
+def fg_mask(im, thr=10, solid=False, shadow=True):
+    use_shadow = bool(shadow)   # 水彩紙背景：白衣服、白牆、淡色霧氣都很接近背景色，門檻要低
     bg = bg_color(im).astype(np.int16)
     d = np.abs(im.astype(np.int16) - bg).max(2)
     hsv = cv2.cvtColor(im, cv2.COLOR_RGB2HSV)
@@ -36,6 +37,20 @@ def fg_mask(im, thr=10, solid=False, shadow=True):   # 水彩紙背景：白衣�
         lowest = np.where(c.any(0), (c * rows).max(0) if c.any() else -1, -1)
         sh = shadow[sl] & sub & (rows > lowest[None, :])
         m[sl][sh] = False
+    # 腳底的地面：畫在腳下的陰影、地平線常帶暖灰或褐色，上面的門檻抓不到 → 在腳底附近用寬鬆一點的「變暗的背景色」再清一次。
+    # 每一欄只清「這一欄最下面一個有顏色的本體像素」以下的部分，所以灰色石像、霧氣（整欄都是灰）不受影響。
+    if use_shadow:
+        grey = (t > 0.3) & (t < 0.995) & (resid < 62 * t)
+        body = m & ~grey
+        ys = np.nonzero(m.any(1))[0]
+        if len(ys):
+            y0b, y1b = ys[0], ys[-1]; band = y1b - int((y1b - y0b) * 0.09)
+            rows = np.arange(m.shape[0])[:, None]
+            low = np.where(body.any(0), (body * rows).max(0), -1)
+            kill = grey & m & (rows > low[None, :]) & (rows >= band)
+            # 地平線：底部很薄的橫線（垂直方向只有 1～3 像素）也清掉
+            thin = m & ~ndi.binary_opening(m, structure=np.ones((5, 1), bool)) & (rows >= band)
+            m = m & ~kill & ~(thin & (rows > low[None, :] - 2))
     m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)) > 0
     # 補洞：洞裡幾乎就是背景色（≤7）＝真的空隙（雙腳之間、槳和腿之間、月亮和兔子之間），保留成空的；

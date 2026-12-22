@@ -57,9 +57,11 @@ LEGACY = {'dozer'}
 # 盤繞／彎曲身體的怪（蛇、龍）：純視覺外殼＋開運算（見 recon.carve_hull）
 HULL = {'beast': dict(open_r=4, round_r=2, blur=2.2)}
 # 骨架覆寫：自動偵測會誤判的（蛇的盤圈被當成手腳）
-RIG = {'beast': dict(legs=False, arms=False), 'yan': dict(arms=False), 'noonfog': dict(arms=False),
+RIG = {'beast': dict(legs=False, arms=False), 'yan': dict(arms=False, legsplit=False), 'tao': dict(legsplit=False), 'm1d': dict(legsplit=False), 'noonfog': dict(arms=False),
        'pendulum': dict(arms=False), 'residue': dict(legs=False, arms=False)}
 
+
+# 截面形狀（超橢圓指數）：人物、怪物用 2.0（接近橢圓，臉前面比較窄，側面圖的臉才不會貼到臉頰上）；建築用 2.4（方一點）
 
 def main(only=None):
     only = set(only.split(',')) if only else None
@@ -71,8 +73,9 @@ def main(only=None):
         pre, H, ny, tris, tex = KIND[r['Category']]
         _, V = split_thirds(os.path.join(SRC, r['Image_Path']), solid=gid in SOLID, thr=THR.get(gid, 10), shadow=gid not in NOSHADOW)
         nm = ('bldg_' if pre is None else pre) + gid
-        M = build(V, H, name=nm, ny=ny, target_tris=tris, tex=tex, float_up=FLOAT.get(gid, 0),
-                  side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY, hull=HULL.get(gid))
+        M = build(V, H, name=nm, ny=ny, p=(2.4 if pre is None else 2.0), target_tris=tris, tex=tex, float_up=FLOAT.get(gid, 0),
+                  side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY, hull=HULL.get(gid),
+                  legsplit=(RIG.get(gid) or {}).get('legsplit', True))
         M['rig_opt'] = RIG.get(gid)
         out = os.path.join(DST, gid + '.glb')
         rep = export_static(M, out) if pre is None else export(M, out)

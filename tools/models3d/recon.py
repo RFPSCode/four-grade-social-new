@@ -10,6 +10,8 @@
    遊戲 shader 依鏡頭方向只取其中一組（見 references/runtime.js 的 applyViewProj）。
 5. 綁骨架與動畫在 rig.py。
 """
+import os as _os
+DEBUG_LEGS = bool(_os.environ.get("DEBUG_LEGS"))
 import numpy as np, cv2, io
 from scipy import ndimage as ndi
 from skimage import measure
@@ -39,7 +41,7 @@ def interval_maps(row, n):
     return c, r
 
 # ---------------------------------------------------------------- 雕刻
-def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None, tube=True):
+def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None, tube=True, Sdark=None):
     """F、B：(ny, nx) 前／背（背已左右翻回前視座標）；S：(ny, nz) 側視（+z＝正面）。回傳 (nx, ny, nz) 佔據量。
 
     每一列：前視的區段（身體、手臂、手上的東西）和側視的區段要「配對」才長出體積。
@@ -118,6 +120,65 @@ def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None, tube=True)
                 else: y += 1
         return R
     RF = vrun(F); RS = vrun(S)
+    rows_ = np.nonzero(F.any(1))[0]; ylo, yhi = (rows_[0], rows_[-1]) if len(rows_) else (0, ny)
+    # 雙腿：側視圖裡兩隻腳疊在一起（或分開），以前每隻 3D 腳都拿「兩隻腳合起來」的深度，
+    # 側面原圖投影上去，遠的那隻腳的輪廓線就畫在近的這隻腳中間（腳上一條黑線）。
+    # 改成：找出側視圖裡兩腳之間的輪廓線，把深度切成「近腳」「遠腳」各自的範圍；逐列結果再上下平滑，腳才不會一節一節。
+    # 側視圖畫的是 +x 那一側 → 前視 x 較大的那隻是近腳。
+    legz = {}
+    if Sdark is not None:
+        w = lambda t: t[1] - t[0]
+        near_hi = None; raw = {}
+        for y in range(ylo, int(ylo + 0.5 * (yhi - ylo)) + 1):
+            if not F[y].any() or not S[y].any(): continue
+            FB, _ = split(intervals(F[y]), cx0, W0)
+            legs = [t for t in FB if w(t) < 1.1 * W0]
+            if not (len(FB) == 2 and len(legs) == 2): continue
+            fl, fr = sorted(legs)
+            lw = max(w(fl), w(fr))
+            # 真的是左右兩腳：寬度差不多、分別在身體中線兩側（不是腳＋旁邊的槳、拐杖）
+            mid = lambda t: (t[0] + t[1] - 1) / 2
+            if max(w(fl), w(fr)) > 1.7 * min(w(fl), w(fr)) or not (mid(fl) < cx0 < mid(fr)) \
+               or abs(mid(fl) - cx0) > 1.0 * W0 or abs(mid(fr) - cx0) > 1.0 * W0: continue
+            sv = [t for t in intervals(S[y]) if w(t) >= 0.5 * lw]
+            if len(sv) == 1 and w(sv[0]) > 1.35 * lw:
+                a, b = sv[0]
+                dk = [z for z in range(a + 2, b - 2) if Sdark[y, z] and min(z - a, b - z) >= 0.25 * (b - a)]
+                if not dk: continue
+                pz = min(dk, key=lambda z: abs(z - (a + b) / 2))
+                lo_, hi_ = (a, pz), (pz + 1, b)
+                hn = (w(hi_) >= w(lo_)) if (near_hi is None or abs(w(hi_) - w(lo_)) > 0.25 * (b - a)) else near_hi
+                near_hi = hn
+                near = hi_ if hn else lo_
+                nw = max(2, w(near))
+                far = (a, min(b, a + nw)) if hn else (max(a, b - nw), b)
+            elif len(sv) == 2:
+                lo_, hi_ = sorted(sv)
+                hn = near_hi if near_hi is not None else w(hi_) >= w(lo_)
+                near, far = (hi_, lo_) if hn else (lo_, hi_)
+            else:
+                continue
+            cr = lambda t: ((t[0] + t[1] - 1) / 2, max(0.5, (t[1] - t[0]) / 2))
+            raw[y] = (fl, fr, cr(near), cr(far))
+        if DEBUG_LEGS: print("legs raw rows", len(raw), sorted(raw)[:3], sorted(raw)[-3:] if raw else None, ylo, yhi)
+        if len(raw) >= 4:
+            ys = sorted(raw); arr = np.array([[*raw[k][2], *raw[k][3]] for k in ys])
+            sm = np.stack([ndi.median_filter(arr[:, i], size=9, mode='nearest') for i in range(4)], 1)
+            sm = np.stack([ndi.uniform_filter1d(sm[:, i], 5, mode='nearest') for i in range(4)], 1)
+            # 中間沒切到的列（輪廓線斷掉）內插；上下沒切到的（大腿被褲管陰影蓋住）沿用最近的值，腳才不會在膝蓋折一節
+            # 只用在「腳底～切到的最高列再往上一點」這段連續的雙腳區（不會跑到手上的燈籠、槳那一列）
+            top = min(int(ylo + 0.55 * (yhi - ylo)), ys[-1] + int(0.06 * (yhi - ylo)))
+            if ys[0] > ylo + 0.12 * (yhi - ylo): ys = []
+            for y in (range(ylo, top + 1) if len(ys) else []):
+                FB, _ = split(intervals(F[y]), cx0, W0) if F[y].any() else ([], [])
+                legs = [t for t in FB if w(t) < 1.1 * W0]
+                if not (len(FB) == 2 and len(legs) == 2): continue
+                mid = lambda t: (t[0] + t[1] - 1) / 2
+                a_, b_ = sorted(legs)
+                if not (mid(a_) < cx0 < mid(b_)) or max(w(a_), w(b_)) > 1.7 * min(w(a_), w(b_)): continue
+                v = [np.interp(y, ys, sm[:, i]) for i in range(4)]
+                fl, fr = sorted(legs)
+                legz[y] = (fl, fr, (v[0], v[1]), (v[2], v[3]))
     for y in range(ny):
         f = F[y]
         if not f.any() or not S[y].any():
@@ -133,7 +194,15 @@ def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None, tube=True)
             for sb in SB:
                 if fb is mF and sb is mS: occ |= blob(*fb, *sb)
                 elif sb is mS: occ |= blob(*fb, *sb)                                  # 手臂、腿 × 身體深度（細的會自動變圓柱）
-                elif fb is mF: occ |= blob(*fb, *sb, cap_x=max(0.5, w(sb) / 2) * 1.3)  # 馬尾、背包 × 身體寬度 → 圓柱
+                elif fb is mF:
+                    # 前視這一列身體和手上的大東西連成一段（奶奶手上的燈籠）：側視多出來的那段放在「凸出軀幹的那一邊」，
+                    # 不是放在整段的中間（會變成橫過身體的一條板子）
+                    pr_r = fb[1] - (cx0 + 1.1 * W0); pr_l = (cx0 - 1.1 * W0) - fb[0]
+                    if max(pr_r, pr_l) >= 0.4 * w(sb) and abs((sb[0] + sb[1]) / 2 - cz0) > 0.5 * D0:
+                        xa, xb = (int(cx0 + 1.1 * W0 - 0.2 * w(sb)), fb[1]) if pr_r >= pr_l else (fb[0], int(cx0 - 1.1 * W0 + 0.2 * w(sb)) + 1)
+                        occ |= blob(max(fb[0], xa), min(fb[1], xb), *sb)
+                    else:
+                        occ |= blob(*fb, *sb, cap_x=max(0.5, w(sb) / 2) * 1.3)  # 馬尾、背包 × 身體寬度 → 圓柱
         usedF = set(); usedS = set(); occ2 = np.zeros((nx, nz), bool)   # 前視旁邊 × 側視旁邊（手上的東西）配對成功的：位置已確定，不套圓棍限制
         for j, so in enumerate(SO):
             cand = sorted(range(len(FO)), key=lambda k: abs(w(FO[k]) - w(so)) / max(w(FO[k]), w(so)))
@@ -146,7 +215,23 @@ def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None, tube=True)
                 occ |= blob(*fo, *mS, cap_z=max(0.5, w(fo) / 2) * 1.25)
         for j, so in enumerate(SO):
             if j not in usedS:   # 只出現在側視：放在身體寬度中央，做成圓的
-                occ |= blob(*mF, *so, cap_x=max(0.5, w(so) / 2) * 1.25)
+                # 但前視這一列身體和手上的大東西連成一段（奶奶的燈籠）：放到凸出軀幹的那一邊
+                pr_r = mF[1] - (cx0 + 1.1 * W0); pr_l = (cx0 - 1.1 * W0) - mF[0]
+                if max(pr_r, pr_l) >= 0.35 * w(so):
+                    xa, xb = (int(cx0 + 1.1 * W0 - 0.1 * w(so)), mF[1]) if pr_r >= pr_l else (mF[0], int(cx0 - 1.1 * W0 + 0.1 * w(so)) + 1)
+                    occ2 |= blob(max(mF[0], xa), min(mF[1], xb), *so)
+                else:
+                    occ |= blob(*mF, *so, cap_x=max(0.5, w(so) / 2) * 1.25)
+        lr = legz.get(y)
+        if lr is not None:
+            fl, fr, (nc, nr), (fc, fr_) = lr
+            sm_ = S[y][None, :]
+            bn = blob(*fr, int(round(nc - nr)), int(round(nc + nr)) + 1) & sm_
+            bf = blob(*fl, int(round(fc - fr_)), int(round(fc + fr_)) + 1) & sm_
+            # 切出來的腳要真的落在側視剪影裡，否則（平滑後跑出剪影）這一列維持原本的做法
+            if bn.sum() >= 0.5 * (w(fr) * nr * 2) * 0.6 and bf.sum() >= 0.5 * (w(fl) * fr_ * 2) * 0.6:
+                for t in (fl, fr): occ[t[0]:t[1], :] = False
+                occ |= bn | bf
         occ &= f[:, None] & S[y][None, :]
         if tube:
             zc = (mS[0] + mS[1] - 1) / 2; xc = (mF[0] + mF[1] - 1) / 2
@@ -219,7 +304,7 @@ def prep(img, m, Hpx, pad):
     ci[sy0 - Y0:sy1 - Y0, sx0 - X0:sx1 - X0] = img[sy0:sy1, sx0:sx1]
     return ci, cm, (x0 + x1) / 2 - X0
 
-def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False, hull=None):
+def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False, hull=None, legsplit=True):
     """views: dict front/side/back → (rgb, mask)。回傳網格、貼圖等資料。
     側視圖統一成「臉朝左」；朝右的自動左右翻轉（side_left 可強制指定）。"""
     # 背視圖應該是正面的鏡像（拿在右手的東西，背面看在左邊）。有些圖是直接照抄正面（沒有鏡像）：
@@ -270,7 +355,12 @@ def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, 
     if hull is not None:
         vol = carve_hull(Fd, Sz, Bal, **{k_: v_ for k_, v_ in hull.items() if k_ != 'blur'})
     else:
-        vol = carve_legacy(Fd, Sz, Bal, p=p) if legacy else carve(Fd, Sz, Bal, p=p, cx0=cxF, cz0=czv)
+        # 側視圖的輪廓線（深色）對到體素格：用來切開疊在一起的兩隻腳
+        lum = cv2.cvtColor(V['side'][0], cv2.COLOR_RGB2GRAY)
+        dk = ((lum < 105) & V['side'][1]).astype(np.float32)
+        h_, w_ = dk.shape
+        Sdark = (cv2.resize(dk, (max(1, round(w_ * s)), max(1, round(h_ * s))), interpolation=cv2.INTER_AREA)[::-1] > 0.16)[:nyv, ::-1]
+        vol = carve_legacy(Fd, Sz, Bal, p=p) if legacy else carve(Fd, Sz, Bal, p=p, cx0=cxF, cz0=czv, Sdark=Sdark if legsplit else None)
     # 逐列配對偶爾某幾列分類不同（手上的燈籠和手臂連在一起那幾列），會切成一條條橫紋：
     # 垂直方向閉運算補起 8 列以內的縫，但只補在前、側剪影都有的地方
     if hull is None:
@@ -346,8 +436,13 @@ def build_proj(V, Hc, s, cxF, cxB, czv, nS, P, faces, X, Y, Z, k, y0, tex, heigh
     # 只往水平方向縮；垂直方向只在頭頂這種幾乎朝上的面才縮（不然額頭會取樣到眼睛，臉上出現一條帶子）
     ny_ = np.where(N[:, 1] > 0.75, N[:, 1], 0.0)
     Xi, Yi, Zi = X - N[:, 0] * d, Y - ny_ * d, Z - N[:, 2] * d
+    # 斜面（臉頰、下巴側面）用正面圖投影時，取樣點正好落在輪廓黑線上，會拉成一片黑影：
+    # 越斜的面往內多縮一點（只影響前／背用的 x、側用的 z），取到裡面的膚色、髮色
+    dg = 0.022 * Hc * s
+    Xf = Xi - N[:, 0] * np.clip(np.abs(N[:, 0]) - 0.35, 0, 1) ** 1.5 * dg
+    Zs = Zi - N[:, 2] * np.clip(np.abs(N[:, 2]) - 0.35, 0, 1) ** 1.5 * dg
     row = Hc - Yi / s
-    cols = [(Xi + cxF) / s, (nS - 1 - (Zi + czv)) / s, (cxB - Xi) / s]
+    cols = [(Xf + cxF) / s, (nS - 1 - (Zs + czv)) / s, (cxB - Xf) / s]
     UVs = []
     for w in range(3):
         cw = crops[w].shape[1]
@@ -356,7 +451,7 @@ def build_proj(V, Hc, s, cxF, cxB, czv, nS, P, faces, X, Y, Z, k, y0, tex, heigh
         UVs.append(np.stack([u, v], 1).astype(np.float32))
     OCC = None
     if occ is not None:
-        OCC = [occluded_colors(w, occ, vpad, cxpad, faces, sample(crops[w], cols[w], row)) for w in range(3)]
+        OCC = [occluded_colors(w, occ, vpad, cxpad, faces, sample(crops[w], cols[w], row), nrm=N) for w in range(3)]
     return dict(P=P.astype(np.float32), N=N.astype(np.float32), UV=UVs[0], UV1=UVs[1], UV2=UVs[2], F=faces.astype(np.uint32), OCC=OCC,
                 atlas=atlas, height=height_m, name=name, rig=rig, Fd=Fd, k=k, cxF=cxF, y0=y0, float_up=float_up, proj=True)
 
@@ -373,7 +468,7 @@ def taubin(V, F, it=6, lam=0.5, mu=-0.53):
         V = V + mu * (M @ V - V)
     return V
 
-def occluded_colors(w, occ, vp, cxp, F, own, tol=3.0, soft=3.0):
+def occluded_colors(w, occ, vp, cxp, F, own, tol=3.0, soft=3.0, nrm=None):
     """被擋住的頂點：投影圖上那個位置畫的是「擋在前面的東西」（例如手臂、權杖），不是它自己。
     沿投影方向檢查體素，找出被擋住的頂點；它們的顏色改用周圍「看得到的同一塊表面」往內擴散補上。
     回傳 (n,4) uint8：rgb＝補上的顏色，a＝看得到的程度（遊戲 shader 依此把原圖換成補色）。"""
@@ -389,7 +484,10 @@ def occluded_colors(w, occ, vp, cxp, F, own, tol=3.0, soft=3.0):
         dmap = np.where(occ, zr, 1e9).min(2); depth = vp[:, 2] - dmap[ix, iy]
     else:        # 側面：三視圖畫的是 +x 那一側；-x 那一側用鏡像，從各自那一側檢查
         dp = np.where(occ, xr, -1e9).max(0); dn = np.where(occ, xr, 1e9).min(0)
-        depth = np.where(vp[:, 0] >= cxp, dp[iy, iz] - vp[:, 0], vp[:, 0] - dn[iy, iz])
+        # 從哪一側看：依法線朝向（朝 +x 的面由 +x 那台鏡頭看）。以前用「在中心線哪一邊」，
+        # 拿大燈籠、背大背包的人物外框中心偏掉，半張臉被判成被自己擋住 → 側面臉糊掉
+        plus = (nrm[:, 0] >= 0) if nrm is not None else (vp[:, 0] >= cxp)
+        depth = np.where(plus, dp[iy, iz] - vp[:, 0], vp[:, 0] - dn[iy, iz])
     a = np.clip((depth - tol) / soft, 0, 1)
     col = own.copy()
     unk = a > 0.5

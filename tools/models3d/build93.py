@@ -58,12 +58,14 @@ LEGACY = {'dozer'}
 HULL = {'beast': dict(open_r=4, round_r=2, blur=2.2)}
 # 骨架覆寫：自動偵測會誤判的（蛇的盤圈被當成手腳）
 RIG = {'beast': dict(legs=False, arms=False), 'yan': dict(arms=False, legsplit=False), 'tao': dict(legsplit=False), 'm1d': dict(legsplit=False), 'noonfog': dict(arms=False),
-       'pendulum': dict(arms=False), 'residue': dict(legs=False, arms=False)}
+       'pendulum': dict(arms=False), 'residue': dict(legs=False, arms=False, head=False),
+       'statue': dict(head=False), 'greymoon': dict(head=False, arms=False), 'stopgear': dict(arms=False), 'm2d': dict(arms=False)}
 
 
 # 截面形狀（超橢圓指數）：人物、怪物用 2.0（接近橢圓，臉前面比較窄，側面圖的臉才不會貼到臉頰上）；建築用 2.4（方一點）
 
-# 人物（01～03 類）：分部位建模（parts.py）。簷簷、小曆、燈燈不是人形 → 維持整塊
+# 人物（01～03 類）：分部位建模（parts.py）。怪物、魔王：creature 模式（臉畫在身體上的不分頭、只有和身體分開的才算手）。
+# 簷簷、小曆、燈燈、建築、純外殼（永晝鐘獸）、舊版雕刻（推土犬）維持整塊
 PARTS_ON = os.environ.get('PARTS', '1') != '0'
 NOPARTS = {'yan', 'li', 'deng'}
 
@@ -80,7 +82,8 @@ def main(only=None):
         M = build(V, H, name=nm, ny=ny, p=(2.4 if pre is None else 2.0), target_tris=tris, tex=tex, float_up=FLOAT.get(gid, 0),
                   side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY, hull=HULL.get(gid),
                   legsplit=(RIG.get(gid) or {}).get('legsplit', True),
-                  parts=(PARTS_ON and r['Category'][:2] in ('01', '02', '03') and gid not in NOPARTS), rig_opt=RIG.get(gid))
+                  parts=(False if not PARTS_ON or gid in NOPARTS or pre is None or gid in HULL or gid in LEGACY else
+                         (True if r['Category'][:2] in ('01', '02', '03') else 'creature')), rig_opt=RIG.get(gid))
         M['rig_opt'] = RIG.get(gid)
         out = os.path.join(DST, gid + '.glb')
         rep = export_static(M, out) if pre is None else export(M, out)

@@ -28,7 +28,7 @@ def _center_iv(row, c):
     return min(iv, key=lambda t: min(abs(t[0] - c), abs(t[1] - c)))
 
 
-def front_labels(Fd, cxF, name, rig_opt=None, Sd=None, img=None, s=1.0, Hc=0):
+def front_labels(Fd, cxF, name, rig_opt=None, Sd=None, img=None, s=1.0, Hc=0, creature=False):
     """人形骨架偵測（前視＋側視剪影，體素格，y 由下往上）→ 2D 部位圖。左＝+x（前視圖的右邊）。
 
     - 腳：從腳底往上，身體中線是空的那一段＝兩腳之間，最上面＝胯下（裙子：裙襬）。
@@ -90,9 +90,11 @@ def front_labels(Fd, cxF, name, rig_opt=None, Sd=None, img=None, s=1.0, Hc=0):
             if width(Fd, r, ic) > 1.3 * max(1, hm):
                 neck = r + int(0.02 * H); break
     if neck is None or not (top - 0.48 * H <= neck <= top - 0.12 * H):
-        neck = int(top - 0.33 * H)
+        # 怪物：臉常畫在身體上，找不到脖子就不分頭（頭和身體同一塊）
+        neck = int(top - 0.33 * H) if not creature else top + 1
     if os.environ.get('DEBUG_NECK'): print(name, 'neck', round((top - neck) / H, 2))
-    sh = neck - 0.03 * H
+    if creature and (ro.get('head') is False or not (0.15 * H <= top - neck <= 0.5 * H)): neck = top + 1
+    sh = min(neck, top) - 0.03 * H
     L = np.zeros((ny, nx), np.uint8)
     L[Fd] = 1
     yy = np.arange(ny)[:, None]
@@ -108,6 +110,31 @@ def front_labels(Fd, cxF, name, rig_opt=None, Sd=None, img=None, s=1.0, Hc=0):
     # ---- 手臂
     has_arms = ro.get('arms') is not False
     arm_ok = False
+    if has_arms and creature:
+        # 怪物：只有和身體之間看得到空隙的才算手（貼著身體的觸手、翅膀、霧氣邊緣不切）
+        lo_r = int((crotch if crotch is not None else bot) + 0.02 * H)
+        hi_r = int(min(neck, top) - 0.02 * H)
+        seen = {5: 0, 6: 0}
+        for r in range(lo_r, hi_r + 1):
+            ctr = _center_iv(Fd[r], ic)
+            if ctr is None or not (ctr[0] <= ic < ctr[1]): continue
+            for a, b in intervals(Fd[r]):
+                if (a, b) == ctr: continue
+                lab = 5 if a >= ctr[1] else 6
+                L[r, a:b][L[r, a:b] == 1] = lab; seen[lab] += 1
+        # 只留「夠大、接在身體上、沒有碰到地面」的整塊（煙霧邊的碎片、鳥居的柱子、拄地的權杖都不算手）
+        tor = ndi.binary_dilation(L == 1, iterations=2)
+        arm_ok = False
+        for lab in (5, 6):
+            cc, n = ndi.label(L == lab)
+            for k in range(1, n + 1):
+                cm = cc == k
+                ys_ = np.nonzero(cm.any(1))[0]
+                big = cm.sum() >= 0.012 * Fd.sum() and (ys_[-1] - ys_[0]) >= 0.12 * H
+                ok = big and (cm & tor).any() and ys_[0] > bot + 0.06 * H
+                if ok: arm_ok = True
+                else: L[cm] = 1
+        has_arms = False
     if has_arms:
         lum = None
         if img is not None:
@@ -203,10 +230,10 @@ def part_mesh(m, vol, tris):
     return verts, faces
 
 
-def build_parts(V, Hc, s, cxF, cxB, czv, nS, vol, Fd, height_m, name, tex, target_tris, float_up, rig, rig_opt=None, Sz=None):
+def build_parts(V, Hc, s, cxF, cxB, czv, nS, vol, Fd, height_m, name, tex, target_tris, float_up, rig, rig_opt=None, Sz=None, creature=False):
     from recon import smooth_normals, bleed
     nx, ny, nz = vol.shape
-    L2, info = front_labels(Fd[:ny], cxF, name, rig_opt, Sd=Sz[:ny] if Sz is not None else None, img=V['front'][0], s=s, Hc=Hc)
+    L2, info = front_labels(Fd[:ny], cxF, name, rig_opt, Sd=Sz[:ny] if Sz is not None else None, img=V['front'][0], s=s, Hc=Hc, creature=creature)
     lab3 = np.where(vol, L2.T[:, :, None], 0).astype(np.uint8)
     lab3[vol & (lab3 == 0)] = 1
     tot = max(1, int(vol.sum()))
@@ -325,6 +352,16 @@ def build_parts(V, Hc, s, cxF, cxB, czv, nS, vol, Fd, height_m, name, tex, targe
                 rr = np.clip((row[s2] - y0c) * sc, 0.5, t.shape[0] - 0.5)
                 U[s2, 0] = (xo + cc) / Wt; U[s2, 1] = (yo + rr) / Ht
         UVs.append(U)
-    return dict(P=P.astype(np.float32), N=N.astype(np.float32), UV=UVs[0], UV1=UVs[1], UV2=UVs[2], F=faces.astype(np.uint32), OCC=None,
+    # ---- 關節位置：依各部位的實際形狀（手：最上面那圈的中心＝肩膀；腳：最上面＝髖；頭：最下面＝脖子）
+    jp = {}
+    for l, j in ((5, 6), (6, 7), (3, 4), (4, 5), (2, 3)):
+        Q = P[pid == l]
+        if len(Q) < 20: continue
+        yl, yh = Q[:, 1].min(), Q[:, 1].max(); hh = yh - yl
+        if l == 2:
+            band = Q[Q[:, 1] <= yl + 0.12 * hh]; jp[j] = (float(band[:, 0].mean()), float(yl + 0.04 * hh), float(band[:, 2].mean()))
+        else:
+            band = Q[Q[:, 1] >= yh - 0.12 * hh]; jp[j] = (float(band[:, 0].mean()), float(yh - 0.06 * hh), float(band[:, 2].mean()))
+    return dict(P=P.astype(np.float32), N=N.astype(np.float32), UV=UVs[0], UV1=UVs[1], UV2=UVs[2], F=faces.astype(np.uint32), OCC=None, joint_pos=jp,
                 atlas=atlas, height=height_m, name=name, rig=rig, Fd=Fd, k=k, cxF=cxF, y0=y0, float_up=float_up, proj=True,
                 part_joint=np.array([PART_JOINT[int(v)] for v in pid], np.uint8), labels2d=L2, part_id=pid)

@@ -165,6 +165,11 @@ def export(M, path, jpg_quality=82, emissive=False):
     # 若 Hips 原本在胯下高度，整隻人物就會被拉到地面下（陷進地裡）。脊椎、雙腳的關節仍在胯下高度。
     pos = {1: (0, 0, 0), 2: (0, crotchY, 0), 3: (0, neckY, 0), 4: (hipx, crotchY, 0), 5: (-hipx, crotchY, 0),
            6: (shx, shY, 0), 7: (-shx, shY, 0), 0: (0, 0, 0)}
+    if M.get('joint_pos'):
+        # 分部位建模：關節放在各部位實際的接合處（肩膀、髖、脖子）
+        for j, v in M['joint_pos'].items(): pos[int(j)] = tuple(v)
+        has_arms = has_arms or (6 in M['joint_pos'] or 7 in M['joint_pos'])
+        has_legs = has_legs or (4 in M['joint_pos'] and 5 in M['joint_pos'])
     parent = {1: 0, 2: 1, 3: 2, 4: 1, 5: 1, 6: 2, 7: 2}
     names = ['Root', 'Hips', 'Spine', 'Head', 'LegL', 'LegR', 'ArmL', 'ArmR']
     ids = []

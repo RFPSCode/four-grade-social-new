@@ -371,7 +371,7 @@ def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, 
     if parts:
         # 人物：分部位建模＋剛體骨架＋部位各自的貼圖（見 parts.py）
         from parts import build_parts
-        return build_parts(V, Hc, s, cxF, cxB, czv, nS, vol > 0.5, Fd, height_m, name, tex, target_tris, float_up, rig, rig_opt, Sz=Sz)
+        return build_parts(V, Hc, s, cxF, cxB, czv, nS, vol > 0.5, Fd, height_m, name, tex, target_tris, float_up, rig, rig_opt, Sz=Sz, creature=parts == 'creature')
     vol = np.pad(vol, 2)
     vol = ndi.gaussian_filter(vol, (hull or {}).get('blur', 1.0))
     verts, faces, _, _ = measure.marching_cubes(vol, 0.5 if hull is not None else 0.42)

@@ -1667,6 +1667,12 @@ const Puppet = (() => {
                 }),
                 l.body && (l.body.rotation.x = 0.1))
               : "ko" === n && l.body && ((l.body.rotation.x = -1.45), (l.body.position.z = -0.35)));
+    // 依三視圖重建的 3D 人物：手臂是從身體上「長出來」的，舉太高會露出三視圖沒畫到的內側。
+    // 動作幅度收小（攻擊手往前平舉、施法往前上舉），看起來仍清楚，貼圖不會被拉開
+    r.glb &&
+     l.arms.forEach((t) => {
+      ((t.rotation.x *= 0.55), (t.rotation.z *= 0.6));
+     });
    },
    xray: function (t, e) {
     if (!g) {

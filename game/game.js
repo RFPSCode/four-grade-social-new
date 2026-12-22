@@ -3454,6 +3454,35 @@ const Models3D = (() => {
     return tex;
   })();
 
+  // ===== 依三視圖重建的模型（tools/models3d/build93.py）=====
+  // 貼圖＝前／側／背三張原圖；頂點有三組 UV（uv＝正面、uvS＝側面、uvB＝背面）與遮擋補色（_occf/_occs/_occb）。
+  // 鏡頭在模型正面 ±62° 只用正面原圖、62°～118° 用側面、其餘用背面（交界約 2°），每個角度看都和三視圖一樣。
+  // 被手臂、道具擋住的身體改用補色，不會出現第二隻手。原圖已畫好明暗 → 法線 75% 朝向鏡頭，光線均勻。
+  // VP_TILT：依鏡頭仰角把模型沿視線方向剪切（y' = y/cos(p) + z·tan(p)，p＝仰角×VP_TILT），
+  // 從斜上方看時，人物仍像三視圖那樣正對鏡頭站著，不會露出拉長的頭頂；建築用 0（保持真實 3D）。
+  function applyViewProj(mat, tilt) {
+    mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
+    mat.userData.vpTilt = tilt || 0;
+    mat.customProgramCacheKey = () => "viewProj3v_" + (tilt || 0);
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec2 uvS; attribute vec2 uvB; attribute vec4 _occf; attribute vec4 _occs; attribute vec4 _occb;\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvUvF = uv; vUvS = uvS; vUvB = uvB; vOF = _occf; vOS = _occs; vOB = _occb;\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float th = atan(abs(h.x), h.y);\n float wf = 1.0 - smoothstep(1.065, 1.10, th); float wb = smoothstep(2.04, 2.075, th);\n vVW = vec3(wf, max(0.0, 1.0 - wf - wb), wb); }")
+        .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
+        .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vUvF; varying vec2 vUvS; varying vec2 vUvB; varying vec3 vVW; varying vec4 vOF; varying vec4 vOS; varying vec4 vOB;\nvec4 vp1(sampler2D t, vec2 u, vec4 o) { vec4 c = texture2D(t, u); return vec4(mix(pow(o.rgb, vec3(2.2)), c.rgb, clamp(o.a, 0.0, 1.0)), c.a); }\nvec4 vpTex(sampler2D t) { return vp1(t, vUvF, vOF) * vVW.x + vp1(t, vUvS, vOS) * vVW.y + vp1(t, vUvB, vOB) * vVW.z; }")
+        .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= vpTex(map);\n#endif");
+    };
+    // 遊戲裡常 material.clone()（受傷閃光各自獨立）；three 的 clone 不會複製 onBeforeCompile，這裡補上
+    mat.clone = function () {
+      const c = THREE.MeshToonMaterial.prototype.clone.call(this);
+      return applyViewProj(c, this.userData.vpTilt);
+    };
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   const COMP_CNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
   const COMP_ARR = {
     5120: Int8Array,
@@ -3592,6 +3621,11 @@ const Models3D = (() => {
       }
       const mat = new THREE.MeshToonMaterial(opts);
       mat.userData.keep = 1;
+      if (m.extras && m.extras.viewProj) {
+        // 依三視圖重建的模型：人物、怪物剪切對準鏡頭；建築（名稱 bldg_）保持真實 3D
+        applyViewProj(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6);
+        mat.userData.keep = 1;
+      }
       return mat;
     });
     const fallbackMat = new THREE.MeshToonMaterial({ color: 0xd8d0c4, gradientMap: toonGrad });
@@ -3614,6 +3648,14 @@ const Models3D = (() => {
           const d = readAccessor(gltf, bin, attrs.TEXCOORD_0);
           geo.setAttribute("uv", new THREE.BufferAttribute(d.array, 2));
         }
+        // 三視圖投影：側面、背面 UV 與遮擋補色；骨架權重
+        [["TEXCOORD_1", "uvS"], ["TEXCOORD_2", "uvB"], ["_OCCF", "_occf"], ["_OCCS", "_occs"], ["_OCCB", "_occb"],
+         ["JOINTS_0", "skinIndex"], ["WEIGHTS_0", "skinWeight"]].forEach(([k, nm]) => {
+          if (attrs[k] == null) return;
+          const d = readAccessor(gltf, bin, attrs[k]);
+          const arr = nm === "skinIndex" ? Float32Array.from(d.array) : d.array;
+          geo.setAttribute(nm, new THREE.BufferAttribute(arr, d.itemSize));
+        });
         let hasColor = false;
         if (attrs.COLOR_0 != null) {
           const d = readAccessor(gltf, bin, attrs.COLOR_0);
@@ -3638,10 +3680,24 @@ const Models3D = (() => {
       return prims;
     });
 
+    // 骨架：skin 用到的節點做成 Bone，掛 skin 的網格做成 SkinnedMesh，全部建好後再綁定
+    const jointSet = new Set();
+    (gltf.skins || []).forEach((sk) => (sk.joints || []).forEach((j) => jointSet.add(j)));
+    const nodeObj = {};
+    const skinned = [];
     function buildNode(nodeIdx) {
       const nd = gltf.nodes[nodeIdx];
       let obj;
-      if (nd.mesh != null) {
+      if (nd.mesh != null && nd.skin != null && meshBuilders[nd.mesh].length === 1) {
+        const p0 = meshBuilders[nd.mesh][0];
+        obj = new THREE.SkinnedMesh(p0.geo, p0.mat);
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.frustumCulled = false;
+        skinned.push([obj, nd.skin]);
+      } else if (jointSet.has(nodeIdx)) {
+        obj = new THREE.Bone();
+      } else if (nd.mesh != null) {
         const prims = meshBuilders[nd.mesh];
         if (prims.length === 1) {
           obj = new THREE.Mesh(prims[0].geo, prims[0].mat);
@@ -3671,19 +3727,48 @@ const Models3D = (() => {
       if (nd.children) {
         nd.children.forEach((cIdx) => obj.add(buildNode(cIdx)));
       }
+      nodeObj[nodeIdx] = obj;
       return obj;
     }
 
     const root = new THREE.Group();
     const sc = (gltf.scenes && gltf.scenes[gltf.scene || 0]) || { nodes: [] };
     (sc.nodes || []).forEach((nIdx) => root.add(buildNode(nIdx)));
+    if (skinned.length) {
+      root.updateMatrixWorld(true);
+      skinned.forEach(([mesh, si]) => {
+        const sk = gltf.skins[si];
+        const ibm = sk.inverseBindMatrices != null ? readAccessor(gltf, bin, sk.inverseBindMatrices).array : null;
+        const bones = sk.joints.map((j) => nodeObj[j]);
+        const inv = sk.joints.map((_, i) => (ibm ? new THREE.Matrix4().fromArray(ibm, i * 16) : new THREE.Matrix4()));
+        mesh.bind(new THREE.Skeleton(bones, inv), mesh.matrixWorld);
+      });
+    }
     return root;
+  }
+
+  // 有骨架的模型不能直接 clone(true)（新網格會綁回舊骨頭）：依名稱對應到複製出來的骨頭重新綁定
+  function cloneDeep(src) {
+    const copy = src.clone(true);
+    const srcSk = [], dstSk = [];
+    src.traverse((o) => o.isSkinnedMesh && srcSk.push(o));
+    if (!srcSk.length) return copy;
+    copy.traverse((o) => o.isSkinnedMesh && dstSk.push(o));
+    const byName = {};
+    copy.traverse((o) => o.isBone && (byName[o.name] = o));
+    copy.updateMatrixWorld(true);
+    dstSk.forEach((m, i) => {
+      const sk = srcSk[i].skeleton;
+      const bones = sk.bones.map((b) => byName[b.name]);
+      m.bind(new THREE.Skeleton(bones, sk.boneInverses.map((x) => x.clone())), srcSk[i].bindMatrix.clone());
+    });
+    return copy;
   }
 
   function cloneTemplate(id, cloneMats) {
     const tpl = CACHE[id];
     if (!tpl) return null;
-    const copy = tpl.clone(true);
+    const copy = cloneDeep(tpl);
     if (cloneMats) {
       copy.traverse((o) => {
         if (o.isMesh && o.material) {
@@ -3745,7 +3830,7 @@ const Models3D = (() => {
       return {
         wrap,
         parts: {
-          body: found.body || root,
+          body: found.body || found.hips || root,
           head: found.head || null,
           legs,
           arms,
@@ -5449,6 +5534,12 @@ const Puppet = (() => {
                 }),
                 l.body && (l.body.rotation.x = 0.1))
               : "ko" === n && l.body && ((l.body.rotation.x = -1.45), (l.body.position.z = -0.35)));
+    // 依三視圖重建的 3D 人物：手臂是從身體上「長出來」的，舉太高會露出三視圖沒畫到的內側。
+    // 動作幅度收小（攻擊手往前平舉、施法往前上舉），看起來仍清楚，貼圖不會被拉開
+    r.glb &&
+     l.arms.forEach((t) => {
+      ((t.rotation.x *= 0.55), (t.rotation.z *= 0.6));
+     });
    },
    xray: function (t, e) {
     if (!g) {

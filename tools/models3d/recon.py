@@ -304,7 +304,7 @@ def prep(img, m, Hpx, pad):
     ci[sy0 - Y0:sy1 - Y0, sx0 - X0:sx1 - X0] = img[sy0:sy1, sx0:sx1]
     return ci, cm, (x0 + x1) / 2 - X0
 
-def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False, hull=None, legsplit=True):
+def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False, hull=None, legsplit=True, parts=False, rig_opt=None):
     """views: dict front/side/back → (rgb, mask)。回傳網格、貼圖等資料。
     側視圖統一成「臉朝左」；朝右的自動左右翻轉（side_left 可強制指定）。"""
     # 背視圖應該是正面的鏡像（拿在右手的東西，背面看在左邊）。有些圖是直接照抄正面（沒有鏡像）：
@@ -368,6 +368,10 @@ def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, 
         vc = ndi.binary_closing(vb, structure=np.ones((1, 9, 1), bool))
         vc &= Fd.T[:, :, None] & Sz[None, :, :] & Bal.T[:, :, None]
         vol = (vb | vc).astype(np.float32)
+    if parts:
+        # 人物：分部位建模＋剛體骨架＋部位各自的貼圖（見 parts.py）
+        from parts import build_parts
+        return build_parts(V, Hc, s, cxF, cxB, czv, nS, vol > 0.5, Fd, height_m, name, tex, target_tris, float_up, rig, rig_opt, Sz=Sz)
     vol = np.pad(vol, 2)
     vol = ndi.gaussian_filter(vol, (hull or {}).get('blur', 1.0))
     verts, faces, _, _ = measure.marching_cubes(vol, 0.5 if hull is not None else 0.42)

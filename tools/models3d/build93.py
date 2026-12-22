@@ -63,6 +63,10 @@ RIG = {'beast': dict(legs=False, arms=False), 'yan': dict(arms=False, legsplit=F
 
 # 截面形狀（超橢圓指數）：人物、怪物用 2.0（接近橢圓，臉前面比較窄，側面圖的臉才不會貼到臉頰上）；建築用 2.4（方一點）
 
+# 人物（01～03 類）：分部位建模（parts.py）。簷簷、小曆、燈燈不是人形 → 維持整塊
+PARTS_ON = os.environ.get('PARTS', '1') != '0'
+NOPARTS = {'yan', 'li', 'deng'}
+
 def main(only=None):
     only = set(only.split(',')) if only else None
     rows = list(csv.DictReader(open(os.path.join(SRC, 'MANIFEST.csv'), encoding='utf-8-sig')))
@@ -75,7 +79,8 @@ def main(only=None):
         nm = ('bldg_' if pre is None else pre) + gid
         M = build(V, H, name=nm, ny=ny, p=(2.4 if pre is None else 2.0), target_tris=tris, tex=tex, float_up=FLOAT.get(gid, 0),
                   side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY, hull=HULL.get(gid),
-                  legsplit=(RIG.get(gid) or {}).get('legsplit', True))
+                  legsplit=(RIG.get(gid) or {}).get('legsplit', True),
+                  parts=(PARTS_ON and r['Category'][:2] in ('01', '02', '03') and gid not in NOPARTS), rig_opt=RIG.get(gid))
         M['rig_opt'] = RIG.get(gid)
         out = os.path.join(DST, gid + '.glb')
         rep = export_static(M, out) if pre is None else export(M, out)

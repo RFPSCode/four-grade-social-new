@@ -150,6 +150,10 @@ def export(M, path, jpg_quality=82, emissive=False):
     J[:, 2] = np.where(left, 4, 5); W[:, 2] = w_leg
     J[:, 3] = np.where(left, 6, 7); W[:, 3] = w_arm
     W /= W.sum(1, keepdims=True) + 1e-9
+    if M.get('part_joint') is not None:
+        # 分部位建模：每個部位整塊跟著自己的骨頭（剛體），沒有拉伸
+        J = np.zeros((nv, 4), np.uint8); W = np.zeros((nv, 4), np.float32)
+        J[:, 0] = M['part_joint']; W[:, 0] = 1
 
     g = GLB()
     ok, jpg = cv2.imencode('.jpg', M['atlas'][:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, jpg_quality])

@@ -3191,7 +3191,7 @@ const Battle3D = (() => {
     (i.position.set(4, 8, 6), (i.castShadow = !0), i.shadow.mapSize.set(1024, 1024));
     const h = i.shadow.camera;
     ((h.left = -8), (h.right = 8), (h.top = 8), (h.bottom = -8), (h.near = 1), (h.far = 30), t.add(i));
-    const m = new THREE.PointLight(a.boss ? 16734794 : 9091327, a.boss ? 1.2 : 0.55, 10, 1.8);
+    const m = new THREE.PointLight(a.boss ? 16734794 : 9091327, a.boss ? 0.6 : 0.55, 10, 1.8);
     (m.position.set(-4, 3, -3), t.add(m));
     const b = new THREE.PointLight(16767136, 0.45, 8, 1.8);
     (b.position.set(3.5, 2.5, 3), t.add(b));
@@ -3342,7 +3342,7 @@ const Battle3D = (() => {
       innerRing.rotation.x = -Math.PI / 2;
       innerRing.position.y = 0.05;
       f.add(innerRing);
-      const bLight = new THREE.PointLight(aCol, 1.4, 8, 1.5);
+      const bLight = new THREE.PointLight(aCol, 0.45, 6, 1.5);
       bLight.position.set(0.6, 0.65 * o, 1.2);
       f.add(bLight);
       bossAura = { ring, innerRing, col: "#" + new THREE.Color(aCol).getHexString(), acc: 0 };

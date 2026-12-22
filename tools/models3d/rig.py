@@ -81,6 +81,9 @@ def export(M, path, jpg_quality=82, emissive=False):
     P, N, UV, F = M['P'], M['N'], M['UV'], M['F']
     k, cxF, y0, fu = M['k'], M['cxF'], M['y0'], M['float_up']
     D = detect(M)
+    ro = M.get('rig_opt') or {}
+    if ro.get('legs') is False: D['crotch'] = None
+    if ro.get('arms') is False: D['armpit'] = None
     Hm = M['height']
     to_y = lambda r: (r - y0) * k + fu
     to_x = lambda c: (c - cxF) * k

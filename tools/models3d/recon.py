@@ -39,7 +39,7 @@ def interval_maps(row, n):
     return c, r
 
 # ---------------------------------------------------------------- 雕刻
-def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None):
+def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None, tube=True):
     """F、B：(ny, nx) 前／背（背已左右翻回前視座標）；S：(ny, nz) 側視（+z＝正面）。回傳 (nx, ny, nz) 佔據量。
 
     每一列：前視的區段（身體、手臂、手上的東西）和側視的區段要「配對」才長出體積。
@@ -104,6 +104,20 @@ def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None):
         mid = lambda t: (t[0] + t[1] - 1) / 2
         return [t for t in iv if abs(mid(t) - c0) <= 1.1 * R], [t for t in iv if abs(mid(t) - c0) > 1.1 * R]
 
+    # 每個像素在剪影裡「垂直方向連續多長」：橫著伸出去的東西（稻草人的手、平舉的棍子、環繞的燈籠）很薄，
+    # 它的深度（前視）或寬度（側視）就限制成和自己的粗細差不多＝圓棍，不會被身體的深度撐成一整片橫板。
+    def vrun(M):
+        R = np.zeros(M.shape, np.float32)
+        for c in range(M.shape[1]):
+            col = M[:, c]; y = 0
+            while y < len(col):
+                if col[y]:
+                    e = y
+                    while e < len(col) and col[e]: e += 1
+                    R[y:e, c] = e - y; y = e
+                else: y += 1
+        return R
+    RF = vrun(F); RS = vrun(S)
     for y in range(ny):
         f = F[y]
         if not f.any() or not S[y].any():
@@ -120,20 +134,33 @@ def carve(F, S, B, p=2.4, limb=0.45, limb_k=1.25, cx0=None, cz0=None):
                 if fb is mF and sb is mS: occ |= blob(*fb, *sb)
                 elif sb is mS: occ |= blob(*fb, *sb)                                  # 手臂、腿 × 身體深度（細的會自動變圓柱）
                 elif fb is mF: occ |= blob(*fb, *sb, cap_x=max(0.5, w(sb) / 2) * 1.3)  # 馬尾、背包 × 身體寬度 → 圓柱
-        usedF = set(); usedS = set()
+        usedF = set(); usedS = set(); occ2 = np.zeros((nx, nz), bool)   # 前視旁邊 × 側視旁邊（手上的東西）配對成功的：位置已確定，不套圓棍限制
         for j, so in enumerate(SO):
             cand = sorted(range(len(FO)), key=lambda k: abs(w(FO[k]) - w(so)) / max(w(FO[k]), w(so)))
             cand = [k for k in cand if max(w(FO[k]), w(so)) <= 4 * min(w(FO[k]), w(so))]
             if not cand and len(FO) == 1: cand = [0]
             if cand:
-                occ |= blob(*FO[cand[0]], *so); usedF.add(cand[0]); usedS.add(j)
+                occ2 |= blob(*FO[cand[0]], *so); usedF.add(cand[0]); usedS.add(j)
         for k, fo in enumerate(FO):
             if k not in usedF:   # 手上的東西只出現在前視：放在身體深度中央，做成圓的
                 occ |= blob(*fo, *mS, cap_z=max(0.5, w(fo) / 2) * 1.25)
         for j, so in enumerate(SO):
             if j not in usedS:   # 只出現在側視：放在身體寬度中央，做成圓的
                 occ |= blob(*mF, *so, cap_x=max(0.5, w(so) / 2) * 1.25)
-        vol[:, y, :] = occ & f[:, None] & S[y][None, :]
+        occ &= f[:, None] & S[y][None, :]
+        if tube:
+            zc = (mS[0] + mS[1] - 1) / 2; xc = (mF[0] + mF[1] - 1) / 2
+            if abs(zc - cz0) > 1.15 * D0: zc = cz0     # 這一列沒有身體（只有頭上的燈籠等）：以身體中心為準
+            if abs(xc - cx0) > 1.15 * W0: xc = cx0
+            outX = np.abs(np.arange(nx) - cx0) > 1.15 * W0
+            capZ = np.maximum(1.6, RF[y] * 0.6 + 0.6)
+            okX = ~outX[:, None] | (np.abs(Z - zc) <= capZ[:, None])
+            outZ = np.abs(np.arange(nz) - cz0) > 1.15 * D0
+            capX = np.maximum(1.6, RS[y] * 0.6 + 0.6)
+            okZ = ~outZ[None, :] | (np.abs(X - xc) <= capX[None, :])
+            occ &= okX & okZ
+        occ |= occ2 & f[:, None] & S[y][None, :]
+        vol[:, y, :] = occ
     return vol
 
 # 舊版雕刻（前視每段 × 側視每段全部配對）：四足動物（側視四隻腳、前視兩隻腳）用這個比較完整
@@ -161,6 +188,24 @@ def carve_legacy(F, S, B, p=2.4, limb=0.45, limb_k=1.25):
         vol[:, y, :] = np.where(np.isnan(val), 0, ins)
     return vol
 
+# 純視覺外殼＋3D 開運算：盤繞的蛇、翅膀、彎曲的身體（前／側每列有很多段、不是「身體＋手臂」的結構）
+# 用逐列超橢圓配對會在每一圈的上下緣長出一片片橫向薄板；改成三視圖直接交集，再用球形開運算把
+# 比 open_r 還薄的板子、尖刺去掉（真正的身體、尾巴比它粗，會留下來），最後高斯模糊讓截面變圓。
+def carve_hull(F, S, B, open_r=3, round_r=2, blur=1.0):
+    ny, nx = F.shape; nz = S.shape[1]
+    f = (F & B).T[:, :, None]          # (nx, ny, 1)
+    vol = np.broadcast_to(f, (nx, ny, nz)) & np.broadcast_to(S[None, :, :], (nx, ny, nz))
+    if open_r > 0:
+        r = open_r; g = np.mgrid[-r:r + 1, -r:r + 1, -r:r + 1]
+        ball = (g ** 2).sum(0) <= r * r + 0.5
+        vol = ndi.binary_opening(vol, structure=ball)
+    if round_r > 0:
+        r = round_r; g = np.mgrid[-r:r + 1, -r:r + 1, -r:r + 1]
+        ball = (g ** 2).sum(0) <= r * r + 0.5
+        # 稍微磨圓：腐蝕後膨脹回來的距離較小（方形外殼的稜角變圓）
+        vol = ndi.binary_opening(vol, structure=ball)
+    return vol.astype(np.float32)
+
 # ---------------------------------------------------------------- 主流程
 def prep(img, m, Hpx, pad):
     """把一張視圖放到統一高度的畫布上：腳底（遮罩下緣）對齊，水平以外框中心為中心。"""
@@ -174,9 +219,23 @@ def prep(img, m, Hpx, pad):
     ci[sy0 - Y0:sy1 - Y0, sx0 - X0:sx1 - X0] = img[sy0:sy1, sx0:sx1]
     return ci, cm, (x0 + x1) / 2 - X0
 
-def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False):
+def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, tex=1024, float_up=0.0, p=2.4, side_left=None, proj=True, legacy=False, hull=None):
     """views: dict front/side/back → (rgb, mask)。回傳網格、貼圖等資料。
     側視圖統一成「臉朝左」；朝右的自動左右翻轉（side_left 可強制指定）。"""
+    # 背視圖應該是正面的鏡像（拿在右手的東西，背面看在左邊）。有些圖是直接照抄正面（沒有鏡像）：
+    # 這種情況直接拿去鏡像對齊，正、背交集會把身體挖空。比較兩種對齊方式，抄的就先左右翻回來。
+    def _norm(m):
+        x0_, y0_, x1_, y1_ = bbox(m)
+        return cv2.resize(m[y0_:y1_, x0_:x1_].astype(np.uint8), (96, 128), interpolation=cv2.INTER_AREA) > 0
+    fN = _norm(views['front'][1]); bN = _norm(views['back'][1])
+    iou = lambda a, b: (a & b).sum() / max(1, (a | b).sum())
+    i_mir, i_copy = iou(fN, bN[:, ::-1]), iou(fN, bN)
+    back_ok = True
+    if i_copy > i_mir + 0.04:
+        bi, bm = views['back']
+        views = dict(views, back=(bi[:, ::-1].copy(), bm[:, ::-1].copy()))
+    if max(i_mir, i_copy) < 0.55:
+        back_ok = False
     if side_left is None:
         side_left, _ = side_faces_left(views)
     if not side_left:
@@ -190,7 +249,7 @@ def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, 
 
     def down(m):
         h, w = m.shape
-        return cv2.resize(m.astype(np.float32), (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)[::-1] > 0.5
+        return cv2.resize(m.astype(np.float32), (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)[::-1] > 0.38
     Fd, Sd, Bd = (down(V[k][1]) for k in ('front', 'side', 'back'))
     nyv = min(Fd.shape[0], Sd.shape[0], Bd.shape[0])
     Fd, Sd, Bd = Fd[:nyv], Sd[:nyv], Bd[:nyv]
@@ -203,14 +262,25 @@ def build(views, height_m, rig='human', name='model', target_tris=7000, ny=150, 
         if 0 <= c < Bd.shape[1]:
             Bal[:, i] = Bd[:, c]
     Bal |= ~Fd
+    if not back_ok: Bal[:] = True
     # 側視：欄 c 往右 = -z；z 索引 k = nS-1-c
     nS = Sd.shape[1]
     Sz = Sd[:, ::-1]
     czv = nS - 1 - cxS
-    vol = carve_legacy(Fd, Sz, Bal, p=p) if legacy else carve(Fd, Sz, Bal, p=p, cx0=cxF, cz0=czv)
+    if hull is not None:
+        vol = carve_hull(Fd, Sz, Bal, **{k_: v_ for k_, v_ in hull.items() if k_ != 'blur'})
+    else:
+        vol = carve_legacy(Fd, Sz, Bal, p=p) if legacy else carve(Fd, Sz, Bal, p=p, cx0=cxF, cz0=czv)
+    # 逐列配對偶爾某幾列分類不同（手上的燈籠和手臂連在一起那幾列），會切成一條條橫紋：
+    # 垂直方向閉運算補起 8 列以內的縫，但只補在前、側剪影都有的地方
+    if hull is None:
+        vb = vol > 0.5
+        vc = ndi.binary_closing(vb, structure=np.ones((1, 9, 1), bool))
+        vc &= Fd.T[:, :, None] & Sz[None, :, :] & Bal.T[:, :, None]
+        vol = (vb | vc).astype(np.float32)
     vol = np.pad(vol, 2)
-    vol = ndi.gaussian_filter(vol, 1.0)
-    verts, faces, _, _ = measure.marching_cubes(vol, 0.5)
+    vol = ndi.gaussian_filter(vol, (hull or {}).get('blur', 1.0))
+    verts, faces, _, _ = measure.marching_cubes(vol, 0.5 if hull is not None else 0.42)
     verts -= 2
     verts, faces = drop_islands(verts, faces)
     red = 1 - min(1.0, target_tris / max(1, len(faces)))

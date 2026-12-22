@@ -27,11 +27,11 @@ KIND = {
     '01_core_characters':                 ('', 1.4, 200, 8000, 768),
     '02_tribal_folk_npcs':                ('', 1.4, 200, 8000, 768),
     '03_town_community_npcs':             ('', 1.4, 200, 8000, 768),
-    '04_bosses':                          ('boss_', 2.6, 210, 9000, 1024),
+    '04_bosses':                          ('boss_', 2.6, 240, 10000, 1024),
     '05_buildings':                       (None, 3.0, 170, 3500, 768),
-    '06_myth_monsters_ch1_ch3':           ('mob_', 1.0, 150, 5000, 640),
-    '07_myth_monsters_ch3_ch5':           ('mob_', 1.0, 150, 5000, 640),
-    '08_existing_general_elite_monsters': ('mob_', 1.0, 150, 5000, 640),
+    '06_myth_monsters_ch1_ch3':           ('mob_', 1.0, 200, 6000, 768),
+    '07_myth_monsters_ch3_ch5':           ('mob_', 1.0, 200, 6000, 768),
+    '08_existing_general_elite_monsters': ('mob_', 1.0, 200, 6000, 768),
 }
 # 側視圖臉朝哪邊（True＝朝左）。自動判斷常常錯（白衣服、對稱的臉），錯了前後就會顛倒：
 # 手上拿在前面的東西跑到背後、多長出鬼影。所以逐張看過後寫死：
@@ -54,6 +54,11 @@ THR = {'sundial': 4, 'dozer': 6}
 NOSHADOW = {'sundial', 'dozer'}
 # 四足動物：用舊版雕刻（前視兩隻腳、側視四隻腳，新的配對規則會把腳弄丟）
 LEGACY = {'dozer'}
+# 盤繞／彎曲身體的怪（蛇、龍）：純視覺外殼＋開運算（見 recon.carve_hull）
+HULL = {'beast': dict(open_r=4, round_r=2, blur=2.2)}
+# 骨架覆寫：自動偵測會誤判的（蛇的盤圈被當成手腳）
+RIG = {'beast': dict(legs=False, arms=False), 'yan': dict(arms=False), 'noonfog': dict(arms=False),
+       'pendulum': dict(arms=False), 'residue': dict(legs=False, arms=False)}
 
 
 def main(only=None):
@@ -67,7 +72,8 @@ def main(only=None):
         _, V = split_thirds(os.path.join(SRC, r['Image_Path']), solid=gid in SOLID, thr=THR.get(gid, 10), shadow=gid not in NOSHADOW)
         nm = ('bldg_' if pre is None else pre) + gid
         M = build(V, H, name=nm, ny=ny, target_tris=tris, tex=tex, float_up=FLOAT.get(gid, 0),
-                  side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY)
+                  side_left=SIDE_OVERRIDE.get(gid, None if r['Category'].startswith('08') else SIDE_NEW), legacy=gid in LEGACY, hull=HULL.get(gid))
+        M['rig_opt'] = RIG.get(gid)
         out = os.path.join(DST, gid + '.glb')
         rep = export_static(M, out) if pre is None else export(M, out)
         n += 1

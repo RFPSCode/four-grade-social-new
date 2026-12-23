@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from five import split5, prep
 from gltf import GLB
 from skeletons import SK
+from armtrace import arm_uv, hand_uv, FAR
 import build93 as B
 
 PHI = [0, -45, -90, -135, 180]
@@ -134,36 +135,93 @@ def ball_ends(rows, C, D, R, top=1.0, bot=.8):
         b.append(C[-1] + (rows[-1] - C[-1]) * q + D[-1] * R[-1] * e * bot)
     return np.concatenate([np.array(a), rows, np.array(b[::-1])])
 
-def arm_part(V, s, side):
-    J = s[side]; rs = s['rs']; base = np.array([4.7, 3.9, 3.3, 2.0]) * rs
-    sg = 1 if side == 'L' else -1
-    def rad(t, L, C, D):
-        r0 = np.interp(t, L, base); r = r0.copy(); m = V.v[0]['m']
-        for i in range(len(t)):
-            d = D[i][:2]; n = np.linalg.norm(d)
-            if n < .5: continue
-            o = np.array([-d[1], d[0]]) / n
-            if o[0] * sg < 0: o = -o
-            for q in np.arange(1, 9, .2):
-                X, Y = V.px(0, np.array([C[i][0] + o[0] * q, C[i][1] + o[1] * q, 0.]))
-                xi, yi = int(round(X)), int(round(Y))
-                if not (0 <= yi < m.shape[0] and 0 <= xi < m.shape[1]) or not m[yi, xi]:
-                    r[i] = np.clip(q, .75 * r0[i], 1.45 * r0[i]); break
-        r = ndi.median_filter(r, 5, mode='nearest'); return sm(r, .8)
-    rows, t, L, C, D, R = limb(J, rad, 22)
-    g = ball_ends(rows, C, D, R, top=.9, bot=.6)
-    m = V.v[0]['m']; jy = J[0][1]; dy = np.zeros(g.shape[:2]); xs_ = np.arange(-22, 22.1, .5); tp = np.full(len(xs_), np.nan)
-    for q, x in enumerate(xs_):
+def arm_part(V, s, side, gid):
+    """手臂：照側面圖描出的截面（袖子、袖口、前臂）沿骨頭長出來。回傳網格、手肘權重、每圈對應的原圖後緣／前緣"""
+    J = np.array(s[side], float)[:3]; A = arm_uv(gid); sg = 1 if side == 'L' else -1
+    c = A.mean(1); hw = np.linalg.norm(A[:, 1] - A[:, 0], axis=1) / 2; ds = np.linalg.norm(np.diff(c, axis=0), axis=1); a = np.r_[0, np.cumsum(ds)]
+    # 袖口（前後兩截面幾乎同一位置、粗細不同）：做成一階
+    step = [k for k in range(1, len(a)) if ds[k - 1] < 1.9 and hw[k] < hw[k - 1] * .86]
+    for k in step: a[k] = a[k - 1] + .06
+    a = np.maximum.accumulate(a); t = a / a[-1]
+    T = [t[0]]; 
+    for k in range(1, len(t)):
+        n = 1 if k in step else max(1, int(np.ceil((a[k] - a[k - 1]) / 1.5))); T += list(t[k - 1] + (t[k] - t[k - 1]) * np.arange(1, n + 1) / n)
+    T = np.array(T); hr = np.interp(T, t, hw); AL = np.stack([np.interp(T, t, A[:, q, r]) for q in (0, 1) for r in (0, 1)], 1).reshape(-1, 2, 2)
+    # 3D 骨頭線
+    L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(J, axis=0), axis=1))]; L = L / L[-1]; q = np.linspace(0, 1, 60)
+    C = sm(np.stack([np.interp(q, L, J[:, i]) for i in range(3)], 1), 3.0); C += (J[0] - C[0]) * (1 - q)[:, None] ** 6 + (J[2] - C[-1]) * q[:, None] ** 6
+    D = np.gradient(C, axis=0); D /= np.linalg.norm(D, axis=1, keepdims=True); f = np.array([0, 0, 1.]) - D[0] * D[0, 2]; f /= np.linalg.norm(f); Fr = []
+    for d in D: f = f - d * (f @ d); f /= np.linalg.norm(f); Fr.append(f)
+    ip = lambda M: np.stack([np.interp(T, q, M[:, i]) for i in range(3)], 1)
+    C_, D_, F_ = ip(C), ip(D), ip(np.array(Fr)); D_ /= np.linalg.norm(D_, axis=1, keepdims=True); F_ -= D_ * (F_ * D_).sum(1, keepdims=True); F_ /= np.linalg.norm(F_, axis=1, keepdims=True); S_ = np.cross(-D_, F_)
+    th = np.arange(NA) / NA * 2 * np.pi; xr = hr * np.interp(T, [0, .5, 1], [.84, .80, .72])
+    rows = C_[:, None] + np.sin(th)[None, :, None] * xr[:, None, None] * S_[:, None] + np.cos(th)[None, :, None] * hr[:, None, None] * F_[:, None]
+    top = [C_[0] + (rows[0] - C_[0]) * k - D_[0] * hr[0] * e * .8 for k, e in ((.02, 1), (.5, .87), (.87, .5))]
+    end = [C_[-1] + (rows[-1] - C_[-1]) * k + D_[-1] * e for k, e in ((.93, .12), (.5, .1), (.02, 0))]
+    g = np.concatenate([np.array(top), rows, np.array(end)]); AL = np.concatenate([AL[:1]] * 3 + [AL] + [AL[-1:]] * 3); Tt = np.r_[[0] * 3, T, [1] * 3]
+    m = V.v[0]['m']; jy = J[0][1]; xs_ = np.arange(-22, 22.1, .5); tp = np.full(len(xs_), np.nan)     # 肩膀不高出原圖的肩線
+    for q_, x in enumerate(xs_):
         X, Y = V.px(0, np.array([x, jy - 5, 0.])); xi, yi = int(round(X)), int(round(Y))
         if x * sg < 6 or not 0 <= xi < m.shape[1] or not m[yi, xi]: continue
         while yi > 0 and m[yi, xi]: yi -= 1
-        tp[q] = min((V.v[0]['bot'] - yi) / V.u - .6, jy + 5)
+        tp[q_] = min((V.v[0]['bot'] - yi) / V.u - .6, jy + 5)
     ok = ~np.isnan(tp)
     if ok.sum() > 4:
         tp = sm(np.interp(xs_, xs_[ok], tp[ok]), 2); lim = np.interp(g[..., 0], xs_, tp); dy = np.minimum(0, lim - g[..., 1]); dy = np.maximum(dy, jy - 3 - g[..., 1]) * (g[..., 1] > jy - 3)
-        dy[10:] = 0; dy = ndi.gaussian_filter(dy, (1.2, 1.5), mode=('nearest', 'wrap')); g[..., 1] += dy
-    w = np.r_[[0] * 3, np.clip((t - L[1]) / .10 + .5, 0, 1), [1] * 3]     # 手肘：上臂→前臂 平滑過渡
-    return g, w
+        dy[9:] = 0; dy = ndi.gaussian_filter(dy, (1.2, 1.5), mode=('nearest', 'wrap')); g[..., 1] += dy
+    return g, np.clip((Tt - L[1]) / .12 + .5, 0, 1), AL
+
+def arm_tile(V, p):
+    """手臂貼圖：側面原圖的這隻手臂，從後緣到前緣包半圈，內側對稱"""
+    AL = p['art']; n = len(AL); u = V.u; W = int(np.clip(np.linalg.norm(AL[:, 1] - AL[:, 0], axis=1).max() * u * 2.6, 40, 400)); H = int(np.clip(np.linalg.norm(np.diff(p['g'].mean(1), axis=0), axis=1).sum() * u, 40, 700))
+    vi = np.linspace(0, n - 1, H); a = np.stack([np.interp(vi, np.arange(n), AL[:, i, j]) for i in (0, 1) for j in (0, 1)], 1)
+    get = lambda f: samp(V.v[2]['im'], V.v[2]['uc'] + (a[:, 0:1] * (1 - f) + a[:, 2:3] * f) * u, V.v[2]['bot'] - (a[:, 1:2] * (1 - f) + a[:, 3:4] * f) * u)
+    # 每一列從中間往兩側找到輪廓黑線，只取黑線以內
+    f0 = np.linspace(0, 1, 61); g_ = cv2.GaussianBlur(cv2.cvtColor(get(np.repeat(f0[None], H, 0)), cv2.COLOR_RGB2GRAY), (3, 3), 0).astype(int); md = np.median(g_[:, 18:43], 1); lim = np.zeros((2, H))
+    for i in range(H):
+        for q, rg in ((0, range(12, -1, -1)), (1, range(48, 61))):
+            e = .40
+            for c in rg:
+                if g_[i, c] < md[i] - 42: e = max(.24, min(.40, abs(f0[c] - .5) - .07)); break
+            lim[q, i] = e
+    lim = np.stack([sm(ndi.minimum_filter1d(ndi.median_filter(l, 9, mode='nearest'), 7, mode='nearest'), 5) for l in lim])
+    c = np.cos((np.arange(W) + .5) / W * 2 * np.pi)[None]; T = get(np.where(c > 0, .5 + c * lim[1][:, None], .5 + c * lim[0][:, None]))
+    g2 = cv2.GaussianBlur(cv2.cvtColor(T, cv2.COLOR_RGB2GRAY), (3, 3), 0).astype(int); dk = (g2 < ndi.median_filter(md, 9, mode='nearest')[:, None] - 34) & (np.abs(c) > .62)      # 正面、背面殘留的黑線用同一列的布料、皮膚蓋掉
+    dk = cv2.dilate(dk.astype(np.uint8), np.ones((5, 7), np.uint8)) > 0
+    if dk.any() and not dk.all():
+        d3 = np.concatenate([dk] * 3, 1); ix = ndi.distance_transform_edt(d3, sampling=(4, 1), return_distances=False, return_indices=True); o = np.concatenate([T] * 3, 1)[ix[0], ix[1]]
+        w = cv2.GaussianBlur(d3.astype(np.float32), (0, 0), 1.5)[..., None]; T = (o * (1 - w) + cv2.GaussianBlur(o, (0, 0), 3) * w)[:, W:2 * W].astype(np.uint8)
+    return T
+
+def hand_part(V, s, side, gid):
+    """手掌：照側面圖描出的手形（含手指），做成中間厚、邊緣薄的立體手，兩面都用原圖的手"""
+    from scipy.spatial import Delaunay
+    h = hand_uv(gid, gid in FAR and side != s['near']); L, R, q = h['L'], h['R'], h['p']; J = np.array(s[side], float)
+    e = (R - L) / np.linalg.norm(R - L); d = np.array([e[1], -e[0]]); o = (L + R) / 2
+    pts = [q[0]]
+    for a, b in zip(q[:-1], q[1:]): n = max(1, int(np.ceil(np.linalg.norm(b - a) / .55))); pts += list(a + (b - a) * np.arange(1, n + 1)[:, None] / n)
+    pts = np.array(pts); hw = np.linalg.norm(R - L) / 2
+    ext = np.array([o + e * hw * k - d * m for k, m in ((.92, .7), (.8, 1.4), (.3, 1.5), (-.3, 1.5), (-.8, 1.4), (-.92, .7))]); uve = np.array([o + e * hw * k + d * .25 for k in (.85, .75, .3, -.3, -.75, -.85)])
+    con = np.concatenate([pts, ext]); uvc = np.concatenate([pts, uve]); K = 24; lo = con.min(0) - 1; sz = np.ceil((con.max(0) - lo + 1) * K).astype(int)
+    M = np.zeros((sz[1], sz[0]), np.uint8); cv2.fillPoly(M, [np.round((con - lo) * K).astype(np.int32)], 1); dt = cv2.distanceTransform(M, cv2.DIST_L2, 5) / K
+    at = lambda P: samp(dt.astype(np.float32), ((P[:, 0] - lo[0]) * K)[None], ((P[:, 1] - lo[1]) * K)[None])[0]
+    gx, gy = np.meshgrid(np.arange(lo[0], lo[0] + sz[0] / K, .62), np.arange(lo[1], lo[1] + sz[1] / K, .62)); gx[1::2] += .31; I = np.stack([gx.ravel(), gy.ravel()], 1); I = I[at(I) > .3]
+    al = (I - o) @ d; uvi = I + d * np.maximum(0, .25 - al)[:, None]
+    A2 = np.concatenate([con, I]); uv = np.concatenate([uvc, uvi]); T = Delaunay(A2).simplices; T = T[at(A2[T].mean(1)) > .04]; nc = len(con)
+    prof = lambda P: 1.3 * np.sqrt(np.clip(1 - (1 - np.minimum(at(P) / 1.5, 1)) ** 2, 0, 1)); z = prof(A2); z[:nc] = 0
+    for _ in range(3):                                     # 貼圖取樣點往內移，避開輪廓黑線（外框由描邊層畫）
+        for A_ in (uvc, uv):
+            d0 = at(A_); g_ = np.stack([at(A_ + [.08, 0]) - at(A_ - [.08, 0]), at(A_ + [0, .08]) - at(A_ - [0, .08])], 1); g_ /= np.maximum(1e-6, np.linalg.norm(g_, axis=1, keepdims=True)); A_ += g_ * np.maximum(0, .55 - d0)[:, None]
+    D = J[2] - J[1]; D /= np.linalg.norm(D); D3 = J[3] - J[2]; D3 /= np.linalg.norm(D3); D = D + D3 * .6; D /= np.linalg.norm(D)
+    E = np.array([0, e[1], e[0]]); E = E - D * (E @ D); E /= np.linalg.norm(E); N = np.cross(D, E); N *= np.sign(N[0]) or 1
+    P2 = J[2] + np.outer((A2 - o) @ d, D) + np.outer((A2 - o) @ e, E); n = len(A2)
+    P = np.concatenate([P2 + np.outer(z, N), P2[nc:] - np.outer(z[nc:], N)]); back = np.r_[np.arange(nc), np.arange(nc, n) + n - nc]
+    a = P2[T]; f = (np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]) @ N) < 0; T[f] = T[f][:, ::-1]; F = np.concatenate([T, back[T[:, ::-1]]])
+    h_ = .12; g2 = np.stack([(prof(A2 + [h_, 0]) - prof(A2 - [h_, 0])), (prof(A2 + [0, h_]) - prof(A2 - [0, h_]))], 1) / (2 * h_); g3 = np.outer(g2 @ d, D) + np.outer(g2 @ e, E); NN = np.concatenate([N - g3, (-N - g3)[nc:]])
+    tg = np.roll(con, -1, 0) - np.roll(con, 1, 0); ot = np.stack([tg[:, 1], -tg[:, 0]], 1); ot /= np.maximum(1e-6, np.linalg.norm(ot, axis=1, keepdims=True)); ar = (con[:, 0] * np.roll(con[:, 1], -1) - np.roll(con[:, 0], -1) * con[:, 1]).sum(); ot *= np.sign(ar)
+    NN[:nc] = np.outer(ot @ d, D) + np.outer(ot @ e, E); NN /= np.maximum(1e-6, np.linalg.norm(NN, axis=1, keepdims=True))
+    px = np.stack([V.v[2]['uc'] + uv[:, 0] * V.u, V.v[2]['bot'] - uv[:, 1] * V.u], 1); M2 = np.zeros(V.v[2]['m'].shape, np.uint8); cv2.fillPoly(M2, [np.round(np.stack([V.v[2]['uc'] + pts[:, 0] * V.u, V.v[2]['bot'] - pts[:, 1] * V.u], 1)).astype(np.int32)], 1)
+    return dict(P=P, F=F, NN=NN, px=np.concatenate([px, px[nc:]]), view=2, mask=M2, holes=None, sidev=np.zeros(len(P), bool), grip=J[2] + D * 4.4)
 
 def leg_part(V, s, side):
     hem = s['torso'][-1][0]; sg = 1 if side == 'L' else -1
@@ -382,8 +440,12 @@ def bake_view(V, parts, p, idx, k, shape):
     img = I3[ind[0], ind[1]][:, W:2 * W]; bad = h3[ind[0], ind[1]][:, W:2 * W]
     return img, bad, good & (c > .3) & (d > 2)
 
-def fill(img, bad):
+def fill(img, bad, mode=None):
     if not bad.any() or bad.all(): return img
+    if mode:                                              # 衣服：沿同一列（直條紋沿同一欄）延伸，織帶花紋不會糊掉
+        W = bad.shape[1]; b3 = cv2.dilate(np.concatenate([bad] * 3, 1).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        ix = ndi.distance_transform_edt(b3, sampling=(7, 1) if mode == 'h' else (1, 5), return_distances=False, return_indices=True); o = np.concatenate([img] * 3, 1)[ix[0], ix[1]]
+        sf = cv2.GaussianBlur(o, (0, 0), 2.0); w = cv2.GaussianBlur(b3.astype(np.float32), (0, 0), 1.5)[..., None]; return (o * (1 - w) + sf * w)[:, W:2 * W].astype(np.uint8)
     H, W = bad.shape; pad = min(W, 40); I = np.concatenate([img[:, -pad:], img, img[:, :pad]], 1); B_ = np.concatenate([bad[:, -pad:], bad, bad[:, :pad]], 1).astype(np.uint8)
     B_ = cv2.dilate(B_, np.ones((7, 7), np.uint8)); Is = cv2.resize(I, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     Bs = (cv2.resize(B_.astype(np.float32), (Is.shape[1], Is.shape[0]), interpolation=cv2.INTER_AREA) > 0).astype(np.uint8)
@@ -411,13 +473,8 @@ def build(gid, path, Hm=1.4, dbg=False):
         gl, jl = leg_part(V, s, 'L'); gr, jr = leg_part(V, s, 'R')
         parts.append(dict(name='legR', bone='LegR', g=gr)); parts.append(dict(name='legL', bone='LegL', g=gl, mirror_g=gr, mirror_id=2, near=False))
         joints['LegL'], joints['LegR'] = jl, jr
-        A = {q: arm_part(V, s, q) for q in 'RL'}; nr = s['near']; fr = 'L' if nr == 'R' else 'R'
-        # 近手：側面圖看得到；near='L' 的圖，側面拍到的其實是左手 → 兩隻手都用那隻手的側面
-        n0 = len(parts); flip = nr == 'L'
-        gn = A[nr][0]
-        parts.append(dict(name='arm' + nr, bone='Arm' + nr, g=gn, w=A[nr][1], near=not flip))
-        parts.append(dict(name='arm' + fr, bone='Arm' + fr, g=A[fr][0], w=A[fr][1], mirror_g=gn, mirror_id=n0, near=flip and False))
-        for a_ in parts[n0:]: a_['bare'] = s.get('bare', False); a_['glove'] = s.get('glove'); a_['swap'] = 'L' if flip else None
+        for q in 'RL':
+            g_, w_, al_ = arm_part(V, s, q, gid); parts.append(dict(name='arm' + q, bone='Arm' + q, g=g_, w=w_, art=al_)); h_ = hand_part(V, s, q, gid); h_.update(name='hand' + q, bone='Fore' + q); parts.append(h_)
         for q in 'RL': joints['Arm' + q] = tuple(s[q][0]); joints['Fore' + q] = tuple(s[q][1])
         joints['Head'] = (0, s['neck'] - 1.5, (s['torso'][0][3] + s['torso'][0][4]) / 2); joints['Spine'] = (0, max(12, s['torso'][-1][0]), joints['Head'][2])
         for q in s['props']:
@@ -461,7 +518,15 @@ def build(gid, path, Hm=1.4, dbg=False):
     for k in range(5):
         I = raster_ids(V, k, swapped(parts) if s['near'] == 'L' and k in (1, 2) else parts); d = {}
         # 手臂、道具和模型的位置總有一點點誤差：軀幹、腳要離它們遠一點才取色，身體上才不會印到手的邊
-        lim = np.isin(I, [i + 1 for i, p in enumerate(parts) if p['name'][:3] in ('arm', 'pro', 'sla')]).astype(np.uint8)
+        lim = np.isin(I, [i + 1 for i, p in enumerate(parts) if p['name'][:3] in ('arm', 'han', 'pro', 'sla')]).astype(np.uint8)
+        if k != 2:
+            for q in 'RL' if k in (0, 4) else (s['near'] if k == 1 else 'R'):            # 斜的角度只有靠近鏡頭的手會擋到衣服
+                Q_ = np.array(s[q], float); m_ = -1 if s['near'] == 'L' and k == 1 else 1; X_, Y_ = V.px(k, Q_ * [m_, 1, 1]); hw_ = np.linalg.norm(arm_uv(gid)[:, 1] - arm_uv(gid)[:, 0], axis=1) / 2
+                for a_, r_ in ((0, np.median(hw_[:3]) * (.5 if k in (0, 4) else .8)), (1, np.median(hw_[-3:]) * .95), (2, 2.4)): cv2.line(lim, (int(X_[a_]), int(Y_[a_])), (int(X_[a_ + 1]), int(Y_[a_ + 1])), 1, max(1, int(2 * r_ * V.u)))
+        if k == 2:                                         # 側面圖：描出來的手臂、手掌都不算衣服
+            A_ = arm_uv(gid); q_ = lambda a: np.round(np.stack([P5[2]['uc'] + a[:, 0] * V.u, P5[2]['bot'] - a[:, 1] * V.u], 1)).astype(np.int32)
+            cv2.fillPoly(lim, [q_(np.concatenate([A_[:, 0], A_[::-1, 1]]))], 1); cv2.fillPoly(lim, [q_(hand_uv(gid)['p'])], 1)
+            if gid in FAR: cv2.fillPoly(lim, [q_(hand_uv(gid, True)['p'])], 1)
         for q in s.get('hideK', {}).get(k, []): cv2.fillPoly(lim, [np.round([[P5[k]['uc'] + a * V.u, P5[k]['bot'] - b * V.u] for a, b in q]).astype(np.int32)], 1)
         if k == 0:
             for q in s.get('hide', []): cv2.fillPoly(lim, [np.round([[P5[0]['uc'] + a * V.u, P5[0]['bot'] - b * V.u] for a, b in q]).astype(np.int32)], 1)
@@ -485,29 +550,36 @@ def build(gid, path, Hm=1.4, dbg=False):
     SC = .8; tiles = []
     for i, p in enumerate(parts):
         if 'g' in p:
+            if p['name'][:3] == 'arm': tiles.append([(arm_tile(V, p), None)] * 5); continue
             base = bake(V, parts, p, i, SC)
             if p['name'] in ('torso', 'head', 'legL', 'legR') or p.get('vd'):
                 L_ = [bake_view(V, parts, p, i, k, base.shape[:2]) for k in range(5)]
                 Q = []
                 for k in range(5):
-                    im, bad = L_[k][0].copy(), L_[k][1].copy()
+                    im, bad = L_[k][0].copy(), L_[k][1].copy(); low = np.interp(np.linspace(0, len(p['g']) - 1, len(im)), np.arange(len(p['g'])), p['g'][..., 1].mean(1))[:, None] < s['neck'] - 7
                     if p['name'] != 'head':
                         for k2 in {0: (1, 2), 1: (0, 2), 2: (3, 1, 4, 0), 3: (4, 2), 4: (3, 2)}[k]:
                             for fl in (1, -1):
                                 if fl < 0 and p['name'] != 'torso': continue
                                 if p['name'][:3] == 'leg' and k2 not in (1, 2, 3): continue
-                                u_ = bad & L_[k2][2][:, ::fl]; im[u_] = L_[k2][0][:, ::fl][u_]; bad &= ~u_
+                                u_ = bad & L_[k2][2][:, ::fl] & (low | (p['name'] != 'torso')); im[u_] = L_[k2][0][:, ::fl][u_]; bad &= ~u_
                     Q.append((im, bad))
                 tiles.append(Q)
             else: tiles.append([(base, None)] * 5)
         else:
             k = p['view']; M = p['mask']; ys, xs = np.nonzero(M); x0, x1, y0, y1 = xs.min() - 2, xs.max() + 3, ys.min() - 2, ys.max() + 3
             x0, y0 = max(0, x0), max(0, y0); im = V.v[k]['im'][y0:y1, x0:x1].copy(); I = raster_ids(V, k, parts)[y0:y1, x0:x1]
-            arms_ = [j + 1 for j, a_ in enumerate(parts) if a_['name'][:3] == 'arm']
+            arms_ = [j + 1 for j, a_ in enumerate(parts) if a_['name'][:3] in ('arm', 'han')] if p['name'][:3] != 'han' else []
             own = (M[y0:y1, x0:x1] > 0) & ~np.isin(I, arms_)
+            if k == 2 and p['name'] == 'slab':
+                q_ = lambda a: np.round(np.stack([V.v[2]['uc'] + a[:, 0] * V.u - x0, V.v[2]['bot'] - a[:, 1] * V.u - y0], 1)).astype(np.int32); z_ = np.zeros(own.shape, np.uint8); A_ = arm_uv(gid)
+                cv2.fillPoly(z_, [q_(np.concatenate([A_[:, 0], A_[::-1, 1]]))], 1); cv2.fillPoly(z_, [q_(hand_uv(gid)['p'])], 1); own &= cv2.dilate(z_, np.ones((9, 9), np.uint8)) == 0
             if p['holes']: own &= ~(cv2.dilate((im.min(2) > (215 if p['holes'] is True else p['holes'])).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
             g2 = own
-            for r_ in (2, 1):
+            if p['name'][:3] == 'han':
+                dt = cv2.distanceTransform(own.astype(np.uint8), cv2.DIST_L2, 5) / V.u; gy = cv2.cvtColor(im, cv2.COLOR_RGB2GRAY).astype(int); sk = np.median(im[(dt > .8)], 0); md = np.median(gy[dt > .8])
+                w = (np.clip((md - 18 - gy) / 25, 0, 1) * np.clip((.95 - dt) / .25, 0, 1) * .72)[..., None]; im = (im * (1 - w) + sk * w).astype(np.uint8)
+            for r_ in ((2, 1) if p['name'] == 'slab' else ()):
                 e = cv2.erode(own.astype(np.uint8), np.ones((2 * r_ + 1,) * 2, np.uint8)) > 0
                 if e.sum() > .25 * own.sum(): g2 = e; break
             if g2.any(): q_ = ndi.distance_transform_edt(~g2, return_distances=False, return_indices=True); im = im[q_[0], q_[1]]
@@ -527,7 +599,7 @@ def build(gid, path, Hm=1.4, dbg=False):
                 if p['name'][:3] == 'leg':                 # 另一隻腳擋住的地方：用那隻腳同一面的顏色
                     im2, b2 = tiles[nid['legR' if p['name'] == 'legL' else 'legL']][k]; h, w = im.shape[:2]
                     im2 = cv2.resize(im2, (w, h)); b2 = cv2.resize(b2.astype(np.uint8), (w, h)) > 0; u_ = bad & ~b2; im = np.where(u_[..., None], im2, im); bad = bad & ~u_
-                im = fill(im, bad)
+                im = fill(im, bad, s.get('fillmode') if p['name'] == 'torso' else None)
             L_.append(im)
         out.append(L_)
     tiles = out; T0 = [t[0] for t in tiles]

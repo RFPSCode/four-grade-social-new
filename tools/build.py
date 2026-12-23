@@ -47,6 +47,9 @@ write(os.path.join(GAME, 'lib', 'three.min.js'), read(os.path.join(SRC, 'shell',
 write(os.path.join(GAME, 'data', 'bank.js'), read(os.path.join(SRC, 'data', 'bank.js')))
 
 # 2) 入口頁：同一份程式，用不同旗標開啟不同版本
+_h = hashlib.sha1()
+for _f in sorted(glob.glob(os.path.join(os.path.dirname(SRC), 'assets', 'models', '*.glb'))): _h.update(open(_f, 'rb').read())
+code = code.replace('__MODELVER__', _h.hexdigest()[:8])      # 模型有改，網址就變，瀏覽器不會用到舊檔
 ver = hashlib.sha1((code + read(os.path.join(SRC, 'shell', 'style.css'))).encode()).hexdigest()[:8]
 head = read(os.path.join(SRC, 'shell', 'head.html')).strip()
 body = read(os.path.join(SRC, 'shell', 'body.html')).replace('</body>', '').replace('</html>', '').strip()

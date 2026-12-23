@@ -475,14 +475,6 @@ const MAPS = (() => {
   },
   "npcs": [
    {
-    "id": "yan",
-    "x": 9,
-    "y": 5,
-    "art": "yan",
-    "talk": "yanStreet",
-    "flag": "!yanJoined"
-   },
-   {
     "id": "cloth",
     "x": 3,
     "y": 5,

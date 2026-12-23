@@ -985,7 +985,7 @@ const Engine = (() => {
     o.add(g.obj),
     (b = G.state.party
      .filter((t) => "me" !== t)
-     .slice(0, 3)
+     .slice(0, 4)
      .map((t, e) => {
       const a = ct("ying" === t && !1 === G.state.flags.yingLit ? "ying_dim" : t);
       o.add(a);

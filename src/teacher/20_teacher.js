@@ -20,25 +20,24 @@ const TeacherTest = (() => {
    [1, "lair:altar", "首領迷宮入口（噤聲祭壇）"],
    [1, "seal:altar", "點亮三盞祈福燈・石門打開"],
    [1, "boss1", "首領：噤聲石像（劇情＋戰鬥）"],
-   [2, "harborIntro", "簷下長街：渡船靠岸"],
-   [2, "yanStreet", "簷簷登場／屋脊上的簷簷"],
+   [2, "harborIntro", "簷下長街：渡船靠岸＋簷簷加入"],
+   [2, "streetIntro", "跟簷簷逛老街"],
    [2, "cloth", "布莊"],
    [2, "craft", "工藝店與族群圖紋"],
    [2, "basket", "竹籃店老闆要搬走"],
    [2, "soup", "新住民的湯店"],
    [2, "lair:demolish", "首領迷宮入口（拆除工地）"],
    [2, "seal:demolish", "替老屋點燈・鐵門打開"],
-   [2, "boss2", "首領：拆樓怪手巨人＋簷簷加入"],
+   [2, "boss2", "首領：拆樓怪手巨人"],
    [3, "fieldIntro", "晨昏之田：永遠的正午"],
-   [3, "liField", "小曆：撕成兩半的日曆"],
+   [3, "liField", "小曆：撕成兩半的日曆＋小曆加入"],
    [3, "bunun", "布農族長者・木刻畫曆"],
    [3, "tao", "達悟族叔叔・飛魚季"],
    [3, "rukai", "魯凱族獵人・冬日獵季"],
    [3, "lair:noontower", "首領迷宮入口（正午鐘臺）"],
    [3, "seal:noontower", "讓日晷影子移動・門打開"],
    [3, "boss3", "首領：永晝鐘獸（劇情＋戰鬥）"],
-   [4, "lanternIntro", "長夜無節：每晚都一樣"],
-   [4, "dengMeet", "燈燈登場"],
+   [4, "lanternIntro", "長夜無節：每晚都一樣＋燈燈加入"],
    [4, "keeper", "祭典月曆館"],
    [4, "mural_thao", "壁畫：邵族播種祭"],
    [4, "mural_amis", "壁畫：阿美族豐年祭（尊重禮儀）"],
@@ -63,6 +62,26 @@ const TeacherTest = (() => {
    [4, "festLab", "節慶時間輪（農曆節慶排序）"],
    [5, "dayLab", "節日分類館（現代節日分類）"],
   ];
+ // 跳到「相遇之後」的地點、劇情或戰鬥：那一章的夥伴要已經在隊伍裡
+ const MEET_AT = ["harbor", "field", "lantern"]; // 相遇發生在這幾張地圖，直接跳過去時從相遇前開始
+ function met(t, o) {
+  const s = G.state.flags,
+   on = (l) => l.forEach((k) => (s[k] = 1));
+  2 === t && on(["seen_c2_intro", "done_harborIntro"]);
+  3 === t && on(["done_fieldIntro", "seen_c3_s_li", "c3_li_meet"]);
+  4 === t && on(["done_lanternIntro", "seen_c4_s_deng", "c4_deng"]);
+  if (4 === t && "nightmaze" === o) {
+   on(["c4_taken"]); // 燈燈被抓走了
+   (G.state.party.includes("deng") && !s.done_puzzle3 && G.leave("deng"));
+  }
+  if (4 === t && "boss" === o) on(["c4_taken", "done_puzzle1", "done_puzzle2", "done_puzzle3", "dengBack"]);
+  G.syncParty();
+  ["yan", "li", "deng"].forEach((k) => {
+   const n = G.state.party.includes(k) && Engine.findEnt((q) => "npc" === q.kind && q.id === k);
+   n && Engine.removeEnt(n);
+  });
+  Engine.refreshParty();
+ }
  async function d(t, e, a) {
   if (Battle.active) throw new Error("戰鬥進行中");
   (Panel.close(),
@@ -88,6 +107,7 @@ const TeacherTest = (() => {
        if (!e) return;
        ((e.x = e.px = e.tx = e.fx = t[0]), (e.y = e.pz = e.tz = e.fz = t[1]), (e.path = []));
       })(a),
+   e && !MEET_AT.includes(e) && met(G.state.ch, e),
    G.healAll(),
    G.updateHud());
  }
@@ -162,6 +182,7 @@ const TeacherTest = (() => {
    (await d(t, a ? a.map : null, a ? f(a.map, a.x, a.y) : null),
     delete G.state.flags["done_" + e],
     "transport" === e && delete G.state.flags.transportDone);
+   (["harborIntro", "fieldIntro", "liField", "lanternIntro"].includes(e)) || met(G.state.ch, /^boss/.test(e) ? "boss" : a && a.map);
    const s = Engine.findEnt((t) => t.scene === e || t.talk === e);
    s && "npc" !== s.kind
     ? await G.runScene(e, s)
@@ -187,7 +208,7 @@ const TeacherTest = (() => {
    (console.error(t), toast("無法開始：" + t.message));
   }
  }
- const u = { shadowgiant: 1, oilbeast: 2, smokedragon: 3, opengolem: 4, twinserpent: 5, emberking: 6 };
+ const u = { statue: 1, giant: 2, beast: 3, shadow: 4, ji: 5, shadowgiant: 1, oilbeast: 2, smokedragon: 3, opengolem: 4, twinserpent: 5, emberking: 6 };
  function g(t) {
   if (u[t]) return u[t];
   let e = 9;
@@ -205,7 +226,7 @@ const TeacherTest = (() => {
   try {
    const s = MONSTERS[t],
     o = Math.max(a, g(t));
-   if ((G.live && G.state && G.state.ch === o ? Panel.close() : await d(o), G.healAll(), "boss" === e)) {
+   if ((G.live && G.state && G.state.ch === o ? Panel.close() : await d(o), met(G.state.ch, "boss" === e ? "boss" : G.state.map), G.healAll(), "boss" === e)) {
     const e = G.state;
     (Object.entries(ITEMS).forEach(([a, s]) => {
      s.vs === t &&

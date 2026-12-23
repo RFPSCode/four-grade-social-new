@@ -32,17 +32,53 @@ const Stage = (() => {
     pier: "pier",
    };
   let a = null;
+  // ---- 對話人物頭像：排在一起，聚焦說話的人（直式：說話的人在上面放大，其他人在下面一排）----
+  const cardOf = (id, mood, cls, e) => `<div class="lc ${cls || ""}" style="animation-delay:${0.08 * (e || 0)}s" data-id="${id}">${o(id, mood)}<b>${esc(id === "me" ? G.state.name || "我" : (MONSTERS[id] && MONSTERS[id].name) || NAMES[id] || "")}</b></div>`;
   function s(t) {
-   $("#stageCast").innerHTML = (t || [])
-    .map((t, e) => {
-     const [a, s, o] = Array.isArray(t) ? t : [t];
-     return `<div class="${o || ""} cm ${0 === e ? "l" : "r"}" style="animation-delay:${0.12 * e}s" data-id="${a}">${MONSTERS[a] ? `<div class="stmon">${Art.monster(MONSTERS[a].art || a)}</div>` : Art.portrait(a, s, "me" === a ? G.fullLook() : G.state.look)}</div>`;
-    })
-    .join("");
+   const L = (t || []).map((t) => (Array.isArray(t) ? t : [t]));
+   $("#stageCast").innerHTML = L.map((t, e) => cardOf(t[0], t[1], t[2], e)).join("");
+   castFit(null);
   }
-  function o(t, e) {
+  function castFit(on) {
+   const box = $("#stageCast"),
+    cs = [...box.querySelectorAll(".lc")];
+   if (!cs.length) return;
+   const W = box.clientWidth || innerWidth,
+    H = box.clientHeight || innerHeight,
+    A = availA(H) - 10,
+    n = cs.length,
+    f = cs.findIndex((c) => c.dataset.id === on),
+    g = Math.min(14, W * 0.02),
+    put = (c, x, y, w) => ((c.style.left = x.toFixed(1) + "px"), (c.style.top = y.toFixed(1) + "px"), (c.style.width = w.toFixed(1) + "px"));
+   cs.forEach((c, i) => (c.classList.toggle("speaking", i === f), c.classList.toggle("listen", f >= 0 && i !== f)));
+   if (W < A * 0.95 && f >= 0 && n > 1) {
+    const k = Math.max(3, n - 1),
+     w = Math.min((W - g * (k + 1)) / k, A * 0.26),
+     big = Math.min(W * 0.84, A - w - 4 * g - 20),
+     y0 = Math.max(g, (A - big - w - 2 * g) / 2);
+    put(cs[f], (W - big) / 2, y0, big);
+    const r = cs.filter((c, i) => i !== f),
+     x0 = (W - r.length * w - (r.length - 1) * g) / 2;
+    r.forEach((c, i) => put(c, x0 + i * (w + g), y0 + big + 1.6 * g, w));
+   } else {
+    // 橫式（或還沒有人說話）：排成一排，說話的人比較大
+    const q = f >= 0 && n > 1 ? 1.65 : 1,
+     u = Math.min((W * 0.94 - g * (n - 1)) / (n - 1 + q), (A * 0.9) / q),
+     tot = u * (n - 1 + q) + g * (n - 1);
+    let x = (W - tot) / 2;
+    const base = A / 2 + (u * q) / 2;
+    cs.forEach((c, i) => {
+     const w = i === f ? u * q : u;
+     put(c, x, base - w, w);
+     x += w + g;
+    });
+   }
+  }
+  function o(t, e, full) {
    return "me" === t
     ? Art.portrait("me", e || "normal", G.fullLook())
+    : "ji" === t && !full
+     ? Art.portrait("ji", e || "normal", G.state.look)
     : MONSTERS[t]
       ? Art.monster(MONSTERS[t].art || t)
       : Art.portrait(t, e || "normal", G.state.look);
@@ -57,8 +93,9 @@ const Stage = (() => {
    return `<svg class="sb-speed" viewBox="0 0 100 100" preserveAspectRatio="none">${a}</svg>`;
   }
   const i = (t, e, a, s) =>
-   `<div class="sb-pane ${a || ""}">${s || ""}<div class="sb-face ${MONSTERS[t] ? "mon" : ""}">${o(t, e)}</div></div>`;
+   `<div class="sb-pane ${a || ""}">${s || ""}<div class="sb-face ${MONSTERS[t] && "ji" !== t ? "mon" : ""} ${"yan" === t || "li" === t ? "c" : ""}">${o(t, e, /impact/.test(a || ""))}</div></div>`;
   function r() {
+   $("#stage").classList.remove("lu");
    (cnState && (($("#stageBg").innerHTML = ""), (cnState = null)), $("#stage").classList.remove("cine"));
    ((a = null), $("#stage").classList.remove("sbonly"), $("#stage").classList.remove("manga"), ($("#stage").style.zIndex = ""), (mgPage = null), (mgKey = null), ($("#stageBg").dataset.mk = ""));
    const t = $("#stagePanels");
@@ -180,15 +217,64 @@ const Stage = (() => {
    const W = bg.clientWidth,
     H = bg.clientHeight,
     A = availA(H);
+   if (c.shot === "line") return;
    if (c.sb) {
-    // 逐句分鏡插畫：完整放進畫面（兩側用模糊底圖補滿），再依鏡頭推近
+    // 逐句分鏡插畫：遠景＝整張圖；推近時依臉的位置構圖，說話的人整張臉和上半身一定在畫面裡
     const p = SB[c.sb] || { w: 1024, h: 768 },
-     Z = { wide: 1, med: 1.12, close: 1.28, xcu: 1.46 }[c.shot] || 1,
-     s = (W < A ? Math.max(Math.min(W / p.w, A / p.h), (A * 0.74) / p.h) : Math.min(W / p.w, A / p.h)) * Z;
-    let tx = W / 2 - c.fx * p.w * s,
-     ty = A / 2 - c.fy * p.h * s;
-    if (p.w * s > W) tx = Math.min(0, Math.max(W - p.w * s, tx));
-    if (p.h * s > A) ty = Math.min(0, Math.max(A - p.h * s, ty));
+     ws = SB_WHO[c.sb] || {},
+     fit = Math.min(W / p.w, A / p.h),
+     px = (q) => ({ x: (q[0] / 100) * p.w, y: (q[1] / 100) * p.h, h: (q[2] / 100) * p.h }),
+     body = (q) => ({ l: q.x - 1.15 * q.h, r: q.x + 1.15 * q.h, t: q.y - 0.95 * q.h, b: q.y + 1.9 * q.h });
+    let s = fit * 0.985,
+     cx = p.w / 2,
+     cy = p.h / 2;
+    const f = c.shot !== "wide" && c.on && ws[c.on] ? px(ws[c.on]) : null;
+    if (f) {
+     const b1 = body(f);
+     let b = b1;
+     const nb = c.near && ws[c.near] ? body(px(ws[c.near])) : null;
+     if (c.shot === "med" && nb) b = { l: Math.min(b.l, nb.l), r: Math.max(b.r, nb.r), t: Math.min(b.t, nb.t), b: Math.max(b.b, nb.b) };
+     const head = A * { med: 0.17, close: 0.23, xcu: 0.3 }[c.shot],
+      inside = (q) => Math.min((W * 0.92) / (q.r - q.l), (A * 0.94) / (q.b - q.t));
+     if (b !== b1 && inside(b) < fit * 1.05) b = b1;      // 兩個人離太遠：只拍說話的人
+     s = Math.max(fit * 0.985, Math.min(head / f.h, inside(b), 2.1, fit * 3.4));
+     cx = (b.l + b.r) / 2;
+     cy = (b.t + b.b) / 2;
+    }
+    const place = (s, cx, cy) => {
+     const w = p.w * s,
+      h = p.h * s;
+     return [w > W ? Math.min(0, Math.max(W - w, W / 2 - cx * s)) : (W - w) / 2, h > A ? Math.min(0, Math.max(A - h, A / 2 - cy * s)) : (A - h) / 2];
+    };
+    let [tx, ty] = place(s, cx, cy);
+    if (f) {
+     // 畫面邊緣不可以切到任何人的臉：臉要嘛完整在畫面裡，要嘛完全在外面。先左右挪，再慢慢拉遠
+     const all = Object.keys(ws).filter((k) => k !== "book" && k !== "voice").map((k) => px(ws[k])),
+      ok = (s, tx, ty) => {
+       const at = (q) => [q.x * s + tx, q.y * s + ty, q.h * s * 0.7];
+       const [X, Y, R] = at(f);
+       if (X - R < 4 || X + R > W - 4 || Y - R < 0 || Y + R * 1.5 > A) return !1;
+       return all.every((q) => {
+        const [x, y, r] = at(q),
+         gone = x + r * 0.8 < 0 || x - r * 0.8 > W || y - r * 0.8 > A;      // 臉在上緣外面、身體卻在畫面裡＝看起來沒有頭，也不行
+        return gone || (x - r > -2 && x + r < W + 2 && y - r > -4 && y + r < A + 4);
+       });
+      };
+     find: for (let z = s; ; z *= 0.95) {
+      z = Math.max(z, fit * 0.985);
+      for (const d of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18, 0.24, -0.24, 0.3, -0.3, 0.36, -0.36]) {
+       const [a, b] = place(z, cx + (d * W) / z, cy);
+       if (ok(z, a, b)) {
+        ((s = z), (tx = a), (ty = b));
+        break find;
+       }
+      }
+      if (z <= fit * 0.99) {
+       ((s = z), ([tx, ty] = place(z, cx, cy)));
+       break;
+      }
+     }
+    }
     fresh && (img.style.transition = "none");
     img.style.width = p.w + "px";
     img.style.height = p.h + "px";
@@ -271,14 +357,16 @@ const Stage = (() => {
    const st = $("#stage"),
     bg = $("#stageBg");
    (st.classList.remove("hidden"), st.classList.remove("sbonly"), st.classList.remove("onmap"), st.classList.remove("manga"), st.classList.add("cine"), Engine.cine(!1));
-   (($("#stageCast").innerHTML = ""), (mgPage = null), (mgKey = null), (a = "cine"));
+   (c.shot === "line" || ($("#stageCast").innerHTML = ""), (mgPage = null), (mgKey = null), (a = "cine"));
    if (!bg.querySelector(".cnbox"))
     ((bg.innerHTML = '<img class="cnbd" alt="" draggable="false"><div class="cnbox"><img class="cnbg" alt="" draggable="false"></div><div class="cnlis"></div><div class="cncut"></div><div class="cnvig"></div><div class="cnsfx"></div><div class="cntag"></div>'), (bg.style.background = "#0b0a08"), (bg.dataset.mk = ""));
    const img = bg.querySelector(".cnbg"),
     tag = bg.querySelector(".cntag");
    tag.textContent = window.YG_TEACHER ? "🎬 " + (c.label || "") : "";
    bg.classList.toggle("cntitle", c.shot === "title");
-   if (c.shot === "title") return ((cnState = { c: c, who: who }), void 0);
+   st.classList.toggle("lu", c.shot === "line");
+   if (c.shot === "line") lineShot(c, who, mood);
+   if (c.shot === "line" && !c.sb) return ((bg.innerHTML = ""), (cnState = null), void 0);
    let fresh = !1;
    const key = c.sb ? "sb/" + c.sb : "cine/" + c.sc,
     bd = bg.querySelector(".cnbd"),
@@ -298,14 +386,30 @@ const Stage = (() => {
    cnState = { c: c, who: who, mood: mood };
    cineFit(fresh || !prev || prev.shot === "title");
   }
-  window.addEventListener("resize", () => cnState && $("#stage").classList.contains("cine") && cineFit(!0));
+  function lineShot(c, who, mood) {
+   const box = $("#stageCast"),
+    key = c.ids.join();
+   if (box.dataset.k !== key || !box.querySelector(".lc")) ((box.dataset.k = key), (box.innerHTML = c.ids.map((id, e) => cardOf(id, id === who ? mood : "normal", "", e)).join("")));
+   castFit(c.on);
+  }
+  window.addEventListener("resize", () => {
+   cnState && $("#stage").classList.contains("cine") && cineFit(!0);
+   const on = $("#stageCast .lc.speaking");
+   castFit(on ? on.dataset.id : null);
+  });
 
   return {
    mangaFit: mangaFit,
    cine: cineShot,
    cineFit: cineFit,
    get cineCut() {
-    return !!(cnState && cnState.cut);
+    return !!(cnState && cnState.cut) || $("#stage").classList.contains("lu");
+   },
+   castFit: castFit,
+   castAdd: (id, mood) => {
+    const c = $$("#stageCast .lc");
+    c.length >= 4 && c[c.length - 1].remove();
+    $("#stageCast").insertAdjacentHTML("beforeend", cardOf(id, mood, "", 0));
    },
    show: function (o, n) {
     const i = $("#stage");
@@ -316,6 +420,7 @@ const Stage = (() => {
      return void (n && s(n));
     }
     i.classList.remove("manga");
+    i.classList.remove("lu");
     i.classList.contains("cine") && (i.classList.remove("cine"), (cnState = null), (a = null));
     if ((i.classList.remove("hidden"), i.classList.remove("sbonly"), o || !a)) {
      a = o || a || "black";
@@ -391,6 +496,7 @@ const Stage = (() => {
              ? (s = `<div class="sb-pane full memory">${c.map((t) => `<div class="sb-face">${o(t[0], t[1])}</div>`).join("")}</div>`)
              : "insert" === l &&
                (s = `<div class="sb-pane insert ${t.tone || ""}">${n("#fff6a066", 40)}<div class="sb-obj">${Icons.svg(t.icon)}</div>${t.caption ? `<div class="sb-cap">${esc(t.caption)}</div>` : ""}</div>`),
+     (e.style.bottom = Math.max(0, a.clientHeight - availA(a.clientHeight) + 8) + "px"),
      (e.className = "on sb-" + l),
      (e.innerHTML = s),
      "impact" === l &&
@@ -732,6 +838,8 @@ const Dialog = (() => {
     f.music && Music.play(f.music, "explore"),
     f.motif && Music.motif(f.motif));
    const p = t.startsWith("myth:");
+   // 說話的人不在這一排頭像裡：補上他的頭像
+   if (t !== "narr" && t !== "book" && !p && !f.cine && !$("#stage").classList.contains("hidden") && $("#stageCast .lc") && !$$("#stageCast .lc").some((e) => e.dataset.id === t)) Stage.castAdd(t, f.mood);
    (($("#dlgBox").className = p ? "myth" : "narr" === t ? "narr" : ""),
     ($("#dlgName").innerHTML =
      (p ? '<span class="mythtag">迷思</span>' : "") +
@@ -748,18 +856,16 @@ const Dialog = (() => {
     m = $("#dlgPortrait"),
     u = $$("#stageCast > div"),
     g = u.find((e) => e.dataset.id === ("me" === t ? "me" : t) || (p && e.dataset.id === t.slice(5)));
-   (u.forEach((t) => {
-    (t.classList.toggle("speaking", t === g), t.classList.toggle("listen", !!g && t !== g));
-   }),
+   (u.length && !$("#stage").classList.contains("lu") && Stage.castFit(g ? g.dataset.id : null),
     (g && !$("#stage").classList.contains("hidden") && !$("#stage").classList.contains("manga")) || f.shot || (f.cine && "panel" !== f.cine.shot && Stage.cineCut)
-     ? ((m.innerHTML = ""), (m.style.visibility = "hidden"))
-     : h && !f.noPortrait
+     ? ((m.innerHTML = ""), (m.style.visibility = "hidden"), (m.style.display = "none"))
+     : ((m.style.display = ""), h && !f.noPortrait)
        ? ((m.innerHTML = Art.portrait("me" === h ? "me" : h, f.mood || "normal", G.fullLook())),
          (m.className = f.right ? "right" : ""),
          (m.style.visibility = "visible"))
        : p
          ? ((m.innerHTML = Art.portrait(t.slice(5), f.mood || "normal", G.fullLook())), (m.className = ""), (m.style.visibility = "visible"))
-         : ((m.innerHTML = ""), (m.style.visibility = "hidden")));
+         : ((m.innerHTML = ""), (m.style.visibility = "hidden"), (m.style.display = "none")));
    const y = G.fillName(i),
     b = $("#dlgText");
    ((b.innerHTML = ""), s && clearInterval(s));

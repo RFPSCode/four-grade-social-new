@@ -1104,3 +1104,32 @@ body.qon #ttWin::before{content:"⏹";font-size:15px;line-height:34px;display:bl
 .al-slow{margin-top:16px;position:relative;z-index:2}
 .assetLoad::before{animation:alRing 40s linear infinite!important}
 @keyframes alRing{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(360deg)}}
+
+/* ===== 對話人物頭像：排在一起，聚焦說話的人 ===== */
+#stageCast{display:block!important;padding:0!important}
+#stage.cine #stageCast{display:none!important}
+#stage.cine.lu #stageCast{display:block!important}
+#stage.lu #stageBg .cnbox,#stage.lu #stageBg .cnsfx{opacity:0}
+#stage.lu #stageBg .cnbd[src]{opacity:1;filter:blur(16px) brightness(.62) saturate(1.05)}
+#stageCast .lc{position:absolute;aspect-ratio:1/1;border-radius:14px;overflow:hidden;background:radial-gradient(ellipse at 50% 70%,#fff8e6 0%,#f1e3c2 70%,#e6d2a8 100%);border:4px solid #f3e6c8;outline:2px solid #4a2e1c;box-shadow:0 8px 20px #0007;animation:castin .4s ease-out both!important;transform:none!important;transition:left .4s cubic-bezier(.3,.9,.3,1),top .4s cubic-bezier(.3,.9,.3,1),width .4s cubic-bezier(.3,.9,.3,1),filter .3s!important}
+#stageCast .lc.speaking{filter:none!important;z-index:3;border-color:#ffe08a;box-shadow:0 0 0 3px #e8a020,0 12px 30px #000a}
+#stageCast .lc.listen{filter:brightness(.6) saturate(.65)!important;z-index:1}
+#stageCast .lc>.aport,#stageCast .lc>.amon,#stageCast .lc>svg{position:absolute;inset:0;width:100%!important;height:100%!important;aspect-ratio:auto;border-radius:0;background:none;padding:3% 3% 0;box-sizing:border-box}
+#stageCast .lc .artimg{width:100%!important;height:100%!important;object-fit:contain!important;object-position:50% 100%!important}
+#stageCast .lc .mon .artimg,#stageCast .lc .amon .artimg,#stageCast .lc[data-id=yan] .artimg,#stageCast .lc[data-id=li] .artimg{object-position:50% 50%!important}
+#stageCast .lc>b{position:absolute;left:0;bottom:0;padding:1px 9px 2px;font-size:clamp(11px,1.9vmin,16px);line-height:1.5;color:#fff7e2;background:#4a2e1ce0;border-top-right-radius:9px}
+#stageCast .lc>b:empty{display:none}
+/* ===== 戰鬥中的特寫：整個人物一定完整放進格子裡 ===== */
+.sb-face{left:0!important;right:0;top:0;width:100%;height:100%;transform:none!important}
+.sb-face .aport,.sb-face .amon{width:100%!important;height:100%!important;aspect-ratio:auto!important;background:none!important;border-radius:0;padding:4% 4% 0;box-sizing:border-box}
+.sb-face svg,.sb-face img,.sb-face.mon svg,.sb-face.mon img{width:100%!important;height:100%!important;margin:0!important;object-fit:contain!important;object-position:50% 100%!important}
+.sb-face.mon .artimg,.sb-face.c img{object-position:50% 50%!important}
+.sb-split .sb-face .aport,.sb-split .sb-face .amon{padding:4% 13% 0}
+.sb-memory .sb-face{width:auto;flex:1}
+.sb-sfx{top:auto!important;bottom:7%;right:5%!important;font-size:min(13vw,104px)!important;z-index:4}
+@media (orientation:portrait){
+ .sb-split .n2.i0,.sb-split .n2.i1{left:4%!important;right:4%!important;width:auto!important;clip-path:none!important}
+ .sb-split .n2.i0{top:3%!important;bottom:51.5%!important}
+ .sb-split .n2.i1{top:51.5%!important;bottom:2%!important}
+ .sb-split .sb-face .aport,.sb-split .sb-face .amon{padding:3% 3% 0}
+}

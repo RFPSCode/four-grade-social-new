@@ -175,6 +175,45 @@ const G = {
      ? (G.state.owned.includes(t) || G.state.owned.push(t), (G.state.flags["got_" + t] = 1))
      : (G.state.items[t] = (G.state.items[t] || 0) + (e || 1)));
   },
+  // 隊伍規則：在劇情裡遇見的那一刻就加入；只有被抓走的時候不在隊伍裡
+  dueParty(s) {
+   const f = s.flags,
+    c = s.ch || 0,
+    out = [];
+   (c >= 2 || f.seen_c1_intro) && out.push("wadan");
+   (c >= 3 || (2 === c && (f.seen_c2_intro || f.c2_yan))) && out.push("yan");
+   (c >= 4 || (3 === c && f.c3_li_meet)) && out.push("li");
+   (c >= 5 || (4 === c && (f.done_puzzle3 || f.done_boss4 || (f.c4_deng && !f.c4_taken)))) && out.push("deng");
+   return out;
+  },
+  // 舊存檔、測試跳關、每場戰鬥開始前：把該在隊伍裡的夥伴補齊。只動資料，不動畫面。回傳補進來的人
+  syncParty(s) {
+   s = s || G.state;
+   // 已經走到相遇之後的地圖，卻跳過了相遇劇情（測試跳關）：當作已經見過面
+   2 === s.ch && ["street", "demolish"].includes(s.map) && (s.flags.seen_c2_intro = 1);
+   3 === s.ch && "noontower" === s.map && (s.flags.c3_li_meet = 1);
+   4 === s.ch && "museum" === s.map && (s.flags.c4_deng = 1);
+   const live = s === G.state,
+    due = G.dueParty(s),
+    add = due.filter((t) => !s.party.includes(t));
+   // 還沒跟簷簷逛過老街的舊存檔：讓街口的劇情點重新出現
+   2 === s.ch && s.flags.seen_c2_intro && !s.flags.c2_yan && delete s.flags.done_streetIntro;
+   if (!add.length) return add;
+   const lv = Math.max(1, Math.round(s.party.reduce((n, t) => n + s.members[t].lv, 0) / s.party.length));
+   add.forEach((t) => {
+    s.party.push(t);
+    s.members[t] = s.members[t] || { lv: lv, exp: 0, hp: 1, mp: 1 };
+    s.flags[t + "Joined"] = 1;
+   });
+   const old = G.state;
+   G.state = s;
+   add.forEach((t) => {
+    const a = G.stats(t);
+    ((s.members[t].hp = a.hp), (s.members[t].mp = a.mp));
+   });
+   live || (G.state = old);
+   return add;
+  },
   join(t) {
    if (G.state.party.includes(t)) return;
    const e = Math.max(1, G.partyLevel());
@@ -487,6 +526,7 @@ const G = {
     (G.state.x = e),
     (G.state.y = a),
     Engine.load(t, e, a),
+    G.syncParty().length && Engine.refreshParty(),
     G.setHint(""),
     // 等新地圖的貼圖和第一個畫面都好了，過場才打開
     await sleep(60),
@@ -608,6 +648,8 @@ const G = {
    });
   },
   async fight(t, e) {
+   const add = G.syncParty();
+   if (add.length) (Engine.refreshParty(), G.updateHud());
    if (
     (((e = e || {}).bg = (Engine.map && Engine.map.bg) || "plaza"),
     e.boss && !e.noPrep && BOSS_INFO[t[0]] && !G.fastText && !(await G.bossPrep(t[0])))
@@ -1411,6 +1453,7 @@ const G = {
     repaired = !0;
    }
    t && ((t.name = HERO_NAME), (t.look = HERO_LOOK()));
+   const back = !e && t && t.party && t.members ? G.syncParty(t) : [];
    // 先蓋上載入畫面，等地圖和這一章的分鏡圖都好了、（有劇情的話）第一句也排好了才打開
    Loader.hold(e ? "翻開序章" : "載入 " + ((MAPS[(t || {}).map] || {}).name || ""), "正在布置場景…");
    await Promise.all([t && ASSET.story("c" + (t.ch || 0) === "c0" ? "pro" : (t.ch || 0) >= 6 ? "epi" : "c" + t.ch), sleep(60)]);
@@ -1430,8 +1473,8 @@ const G = {
     Engine.findEnt((n) => "trigger" === n.kind && n.x === t.x && n.y === t.y) || (await Loader.release());
     const ran = await G.runSpawnTrigger(t.x, t.y);
     Loader.release();
-    (ran || repaired) && (await G.save(!0));
-    ran || (Engine.resume(), toast("歡迎回來，" + (t.name || "") + "！"));
+    (ran || repaired || back.length) && (await G.save(!0));
+    ran || (Engine.resume(), toast("歡迎回來，" + (t.name || "") + "！" + (back.length ? back.map((k) => G.memberName(k)).join("、") + "已經在隊伍裡了。" : "")));
    }
    G.updateHud();
   },

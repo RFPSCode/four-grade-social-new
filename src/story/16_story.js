@@ -45,7 +45,10 @@ const STORY = (() => {
  }
  const say = (id, lines, opt) => play(lines, Object.assign({ id: id }, opt || {}));
  const party = () => G.state.party;
- const castNow = (extra) => party().slice(0, 4).map((p) => [p, "normal"]).concat(extra || []);
+ const castNow = (extra) => {
+  const ex = extra || [], ids = ex.map((e) => e[0]);
+  return party().slice(0, 5).filter((p) => !ids.includes(p)).slice(0, 4).map((p) => [p, "normal"]).concat(ex);
+ };
  // ---------- 歲時圖鑑（十六族） ----------
  function dexOn(k) {
   return has("dex_" + k);
@@ -233,11 +236,11 @@ const STORY = (() => {
   }
   if (t.ch === 2) {
    if (!a("seen_c2_intro")) return O("harbor", "harborIntro", "在河港上岸", "");
-   if (!a("c2_yan")) return N("street", "yan", "跟屋簷上的小精靈說話", "從河港往北走，就是老街。");
+   if (!a("c2_yan")) return O("street", "streetIntro", "跟簷簷一起走進老街", "從河港往北走，就是老街。");
    if (!a("c2_cloth")) return N("street", "cloth", "到街頭的布莊看看", "");
    if (!a("c2_craft")) return N("street", "craft", "到街尾的工藝店看看", "");
    if (!a("c2_basket")) return N("street", "basket", "竹籃店老闆好像要搬走了", "");
-   if (!a("seen_c2_s_yan2")) return a("yanJoined") ? N("street", "soup", "去街尾看看簷簷沒介紹的那間湯店", "") : N("street", "yan", "簷簷坐在屋脊上，去找他說說話", "");
+   if (!a("seen_c2_s_yan2")) return N("street", "soup", "去街尾看看簷簷沒介紹的那間湯店", "");
    if (!a("c2_soup")) return N("street", "soup", "簷簷從沒介紹過的那間湯店", "");
    if (!a("done_streetLab")) return O("street", "streetLab", "坐上「老街時光機」", "時光機在老街左邊的廟旁。");
    if (!a("done_boss2")) return seal("demolish", "替工地裡的老屋點燈") || O("demolish", "boss2", "打倒首領：拆樓怪手巨人", "用「老街」屬性撕掉它的拆除令。");
@@ -352,32 +355,24 @@ const STORY = (() => {
   // ---------- 第二章 ----------
   async harborIntro() {
    await play("c2_intro", { bg: "harbor" });
+   await say(
+    "yan_join",
+    [
+     ["me", "我們不走。我們幫你一起守住這條街。", { mood: "serious" }],
+     ["yan", "……真的嗎？那我跟你們一起走，讓你們看看老街的本事！", { mood: "happy" }],
+     ["narr", "簷簷跳上知時肩頭，加入隊伍！戰鬥中可以使用他的「瓦片飛擊」和「騎樓長廊」。"],
+    ],
+    { bg: "harbor", cast: [["yan", "sad"], ["me", "serious"], ["wadan", "serious"]] },
+   );
    set("seen_c2_intro");
+   G.join("yan");
   },
   async boatman() {
    await npc("boatman", 2, { lines: SL.c2_e_boatman_talk, flag: "c2_port" });
   },
   async streetIntro() {
-   await say("c2_street", [["narr", "老街兩旁的房子一間挨著一間，騎樓連成一條有頂的走廊。屋簷上，好像坐著什麼小東西。", { bg: "street" }]]);
-  },
-  async yanStreet() {
-   if (!has("c2_yan")) {
-    await npc("yan", 2, { step: "c2_s_yan", flag: "c2_yan", cast: [["yan", "normal"], ["wadan", "think"]] });
-    if (has("c2_yan") && !has("yanJoined")) {
-     await say("yan_join", [
-      ["yan", "好吧！我跟你們一起走，讓你們看看老街的本事！", { mood: "happy" }],
-      ["narr", "簷簷跳上知時肩頭，加入隊伍！戰鬥中可以使用他的「瓦片飛擊」和「騎樓長廊」。"],
-     ]);
-     G.join("yan");
-    }
-    return after("yan");
-   }
-   if (has("c2_basket") && !has("seen_c2_s_yan2")) {
-    await play("c2_s_yan2", { cast: [["yan", "sad"], ["me", "think"]] });
-    set("seen_c2_s_yan2");
-    return after("yan");
-   }
-   await play("c2_e_yan_talk");
+   await say("c2_street", [["narr", "老街兩旁的房子一間挨著一間，騎樓連成一條有頂的走廊。簷簷從知時肩頭跳上屋簷，跑在最前面帶路。", { bg: "street" }]]);
+   has("c2_yan") || (await npc("yan", 2, { step: "c2_s_yan", flag: "c2_yan", cast: [["yan", "normal"], ["wadan", "think"]] }));
   },
   async cloth() {
    await npc("cloth", 2, { flag: "c2_cloth" });
@@ -409,7 +404,6 @@ const STORY = (() => {
    if ("win" !== (await bossFight("giant", { tip: "用「老街」屬性撕掉拆除令。騎樓披風能擋怪手重擊。" }))) return !1;
    set("done_boss2");
    await play("c2_win", { cast: castNow([["yan", "happy"]]), music: "hope" });
-   G.join("yan");
    G.give("core");
    await nextChapter(3, "field", 13, 12);
    return !0;
@@ -467,6 +461,7 @@ const STORY = (() => {
   // ---------- 第四章 ----------
   async lanternIntro() {
    await play("c4_intro", { bg: "lantern" });
+   has("c4_deng") || (await S.dengMeet());
   },
   async tangyuan() {
    await npc("tangyuan", 4, { flag: "c4_tangyuan" });

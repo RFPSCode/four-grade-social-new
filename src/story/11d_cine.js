@@ -132,50 +132,62 @@ const Director = (() => {
   for (const e of CINE_KEY[key] || []) if (e[0] <= i) s = e[1];
   return s;
  };
- // ---- 逐句分鏡的鏡頭：第一句照分鏡說明，後面的句子依台詞內容推近或拉遠 ----
+ // ---- 逐句分鏡的鏡頭：旁白看整張圖或提到的人；對話一定拍到說話的人；圖上沒有他就改排頭像 ----
  const ORDER = ["wide", "med", "close", "xcu"];
- function sbBase(cam) {
-  if (/微距/.test(cam)) return "xcu";
-  if (/全景|遠景|廣角|遠眺|跨頁|橫幅|寬景|大景|長鏡頭|俯瞰/.test(cam)) return "wide";
-  if (/特寫|近景/.test(cam)) return "close";
-  return "med";
- }
- function sbMove(cam, base) {
+ const RAW = { book: 1, voice: 1 };
+ function sbMove(cam, shot) {
+  if (shot !== "wide") return "in";
   if (/仰/.test(cam)) return "up";
   if (/俯/.test(cam)) return "down";
   if (/橫移|橫搖|長卷|移動|弧形/.test(cam)) return "pan";
-  if (/推進|推/.test(cam)) return "in";
-  return base === "wide" ? "out" : base === "med" ? "drift" : "in";
+  return "out";
  }
- function sbShot(id, v, who, text) {
-  const p = SB[id] || {},
-   cam = p.c || "",
-   base = sbBase(cam);
-  let shot = base;
-  if (v > 0) {
-   const t = strip(text),
-    bi = ORDER.indexOf(base);
-   if (who === "narr") shot = ORDER[Math.max(0, Math.min(2, bi + (v % 2 ? 1 : -1)))];
-   else {
-    const strong = /！！|！？|？！/.test(t) || EMO_RE.test(t) || (t.length <= 10 && /[！]/.test(t));
-    shot = ORDER[Math.min(3, Math.max(1, bi) + (strong ? 2 : /[！？]/.test(t) ? 1 : 0))];
+ function sbShot(ref, v, who, text) {
+  const [id, foc] = ref.split(">"),
+   p = SB[id] || {},
+   ws = (typeof SB_WHO !== "undefined" && SB_WHO[id]) || {},
+   t = strip(text);
+  let on = foc === "*" ? null : foc || null,
+   shot = "wide";
+  if (!on && foc !== "*") on = who === "narr" ? (v > 0 || t.length < 26 ? mentioned(t, { who: ws }) : null) : ws[who] ? who : null;
+  if (on && !ws[on]) on = null;
+  if (on) {
+   shot = "med";
+   if (who !== "narr" && !RAW[who]) {
+    const strong = /！！|！？|？！/.test(t) || EMO_RE.test(t) || (t.length <= 10 && /！/.test(t));
+    shot = strong ? "xcu" : /[！？]/.test(t) || v % 2 ? "close" : "med";
    }
   }
-  const tag = (cam.match(/^【([^】]+)】/) || cam.match(/^([^：:，]{2,14})[：:]/) || [])[1] || "";
-  return {
-   shot: shot,
-   sb: id,
-   move: v === 0 ? sbMove(cam, base) : shot === "wide" ? "out" : "in",
-   fx: v === 0 ? 0.5 : v % 2 ? 0.42 : 0.58,
-   fy: 0.46,
-   sfx: v === 0 ? p.s || "" : "",
-   label: (tag ? tag + "・" : "") + SHOT_NAME[shot],
-  };
+  return { shot: shot, sb: id, on: on, near: null, move: sbMove(p.c || "", shot), sfx: v === 0 ? p.s || "" : "", label: SHOT_NAME[shot] + (on ? "・" + ((typeof NAMES !== "undefined" && NAMES[on]) || on) : "") };
+ }
+ // 一整段對話要排出哪些人的頭像：這一段連續的頭像鏡頭裡說話的人，加上前後說話的人，最多 4 位
+ function lineIds(src, from, to, focus) {
+  const out = [],
+   add = (w) => w && !RAW[w] && w !== "narr" && !w.startsWith("myth:") && !out.includes(w) && out.length < 4 && out.push(w);
+  focus.forEach(add);
+  for (let k = from; k <= to; k++) add(src[k] && src[k][0]);
+  for (let d = 1; d <= 6 && out.length < 2; d++) (add((src[from - d] || [])[0]), add((src[to + d] || [])[0]));
+  out.length < 2 && add("me");
+  return out;
  }
  // 主要入口：替每一句加上 o.cine（或漫畫格 o.bg="manga:頁:格"）
  function plan(key, lines, from, src) {
-  const sbl = typeof SB_LINE !== "undefined" && SB_LINE[key];
+  const fix = (typeof SB_FIX !== "undefined" && SB_FIX[key]) || {},
+   sb0 = (typeof SB_LINE !== "undefined" && SB_LINE[key]) || null,
+   sbl = sb0 || Object.keys(fix).length ? (src || lines).map((l, i) => {
+    const i2 = i + from;
+    return fix[i2] || (sb0 && sb0[i2]) || null;
+   }) : null;
+  if (sbl)
+   // 圖上沒有說話的人 → 對話人物頭像
+   (src || lines).forEach((l, i) => {
+    const r = sbl[i],
+     w = l[0];
+    if (!r || r[0] === "@" || r.includes(">") || w === "narr" || RAW[w]) return;
+    if (!((SB_WHO[r] || {})[w])) sbl[i] = "@" + w;
+   });
   if (!CINE_KEY[key] && !sbl) return !1;
+  src = src || lines;
   let sbPrev = null,
    sbV = 0;
   const mm = (typeof MANGA_MAP !== "undefined" && MANGA_MAP[key]) || [];
@@ -189,19 +201,34 @@ const Director = (() => {
    const i = k + from,
     raw = (src && src[k] && src[k][2]) || {},
     o = (l[2] = Object.assign({}, l[2] || {}));
-   if (raw.bg === "@map" && typeof SL !== "undefined" && SL[key] && i >= SL[key].length - 1) return; // 最後一句回到地圖
+   if (raw.bg === "@map" && !(sbl && sbl[k]) && typeof SL !== "undefined" && SL[key] && i >= SL[key].length - 1) return; // 最後一句回到地圖
    scBg = sceneAt(key, i, raw.bg) || scBg;
    if (raw.bg && /^(library|classroom|hall|tower)$/.test(raw.bg)) scBg = sceneAt(key, i, raw.bg);
    const scId = scBg || sceneAt(key, i);
    const sc = CINE_SC[scId];
-   const sbId = sbl && sbl[i];
+   const sbId = sbl && sbl[k];
    if (!sc && !sbId && raw.bg !== "black") return;
    delete o.bg;
    if (sbId && raw.bg !== "black") {
-    // 逐句分鏡：用這一格的專屬插畫，鏡頭依分鏡說明＋這句台詞決定
-    sbV = sbId === sbPrev ? sbV + 1 : 0;
-    sbPrev = sbId;
+    if (sbId[0] === "@") {
+     // 沒有合適的插畫：對話人物頭像排在一起，聚焦說話的人；背景用前後那一格的插畫（模糊）
+     let a = k,
+      b = k;
+     while (a > 0 && (sbl[a - 1] || "")[0] === "@") a--;
+     while (b < sbl.length - 1 && (sbl[b + 1] || "")[0] === "@") b++;
+     const foc = sbl.slice(a, b + 1).map((r) => r.slice(1)),
+      back = sbl.slice(0, a).reverse().concat(sbl.slice(b + 1)).find((r) => r && r[0] !== "@");
+     o.cine = { shot: "line", sb: back ? back.split(">")[0] : null, ids: lineIds(src || lines, a, b, foc), on: sbId.slice(1), label: "對話頭像・" + ((MONSTERS[sbId.slice(1)] || {}).name || NAMES[sbId.slice(1)] || "") };
+     sbPrev = null;
+     return;
+    }
+    const sbKey = sbId.split(">")[0];
+    sbV = sbKey === sbPrev ? sbV + 1 : 0;
+    sbPrev = sbKey;
     const c = sbShot(sbId, sbV, l[0], l[1]);
+    // 上一個或下一個說話的人也在圖上：中景時一起拍進來
+    const nb = [src[k - 1], src[k + 1], src[k - 2], src[k + 2]].map((x) => x && x[0]).find((w) => w && w !== "narr" && w !== c.on && ((SB_WHO[sbKey] || {})[w]));
+    c.near = nb || null;
     o.cine = c;
     ((prev2 = prev), (prev = c.shot), (prevWho = l[0]));
     return;

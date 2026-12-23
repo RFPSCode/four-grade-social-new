@@ -3521,16 +3521,25 @@ const Models3D = (() => {
   }
 
   // ===== 先骨架、再多邊形、最後貼圖的人物（tools/models3d/bonemesh.py）=====
-  // 貼圖固定在多邊形上（一般 UV），不隨鏡頭換圖，手腳怎麼動都不會拉扯或跳圖。
+  // 每張原圖各貼一層，不互相混合；UV 固定在多邊形上，手腳怎麼動都不會拉扯。
   // tilt：和其他人物一樣依鏡頭仰角剪切，讓人物正對斜上方的鏡頭站著。line：外擴的描邊層（漫畫輪廓線）。
   const TILT_GLSL = "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0) * (1.0 - smoothstep(0.4, 0.62, -dot(r.xz, f))); }\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;"; // 倒地（往後躺）時不剪切，頭才不會翻面變黑
   function applyBonePaint(mat, tilt, line) {
     mat.defines = Object.assign({}, mat.defines, { VP_TILT: tilt.toFixed(3) });
     mat.userData.vpTilt = tilt;
     mat.userData.boneLine = line || 0;
-    mat.customProgramCacheKey = () => "bonePaint3_" + tilt + "_" + (line || 0);
+    mat.customProgramCacheKey = () => "bonePaint5_" + tilt + "_" + (line || 0);
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", TILT_GLSL);
+      // 五層貼圖（0/45/90/135/180° 原圖由上到下）：依身體面對鏡頭的角度選層；從角色左側看時用鏡像 UV（uvS）
+      if (!line) {
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec2 uvS; varying vec2 vU0; varying vec2 vU1; varying float vT;\nvec2 lay(float k) { float a = min(abs(k), 4.0); vec2 u = k > 0.5 && k < 3.5 ? uvS : uv; return vec2(u.x, (u.y + a) / 5.0); }")
+          .replace("#include <uv_vertex>", "#include <uv_vertex>\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float q = atan(h.x, h.y) / 0.7853982; float fl = floor(q); vT = smoothstep(0.47, 0.53, q - fl); vU0 = lay(fl); vU1 = lay(fl + 1.0); }");
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec2 vU0; varying vec2 vU1; varying float vT;")
+          .replace("#include <map_fragment>", "#ifdef USE_MAP\n diffuseColor.rgb *= mix(texture2D(map, vU0), texture2D(map, vU1), vT).rgb * 0.8;\n#endif");
+      }
       if (line) sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = position + normal * " + line.toFixed(5) + ";");
       else sh.vertexShader = sh.vertexShader.replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.6));");
     };

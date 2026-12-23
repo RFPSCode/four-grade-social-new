@@ -14,8 +14,8 @@ from armtrace import arm_uv, hand_uv, FAR
 import build93 as B
 
 PHI = [0, -45, -90, -135, 180]
-BONES = ['Root', 'Hips', 'Spine', 'Head', 'LegL', 'LegR', 'ArmL', 'ArmR', 'ForeL', 'ForeR']
-PAR = {1: 0, 2: 1, 3: 2, 4: 1, 5: 1, 6: 2, 7: 2, 8: 6, 9: 7}
+BONES = ['Root', 'Hips', 'Spine', 'Head', 'LegL', 'LegR', 'ArmL', 'ArmR', 'ForeL', 'ForeR', 'PropL', 'PropR']
+PAR = {1: 0, 2: 1, 3: 2, 4: 1, 5: 1, 6: 2, 7: 2, 8: 6, 9: 7, 10: 8, 11: 9}
 BI = {n: i for i, n in enumerate(BONES)}
 NA = 28
 
@@ -325,7 +325,7 @@ def raster_ids(V, k, parts):
 def swapped(parts):
     M_ = np.array([-1, 1, 1.]); out = []
     for p in parts:
-        if p['bone'][:3] in ('Arm', 'For'): p = dict(p, P=p['P'] * M_)
+        if p['bone'][:3] in ('Arm', 'For', 'Pro'): p = dict(p, P=p['P'] * M_)
         out.append(p)
     return out
 
@@ -474,7 +474,7 @@ def build(gid, path, Hm=1.4, dbg=False):
         parts.append(dict(name='legR', bone='LegR', g=gr)); parts.append(dict(name='legL', bone='LegL', g=gl, mirror_g=gr, mirror_id=2, near=False))
         joints['LegL'], joints['LegR'] = jl, jr
         for q in 'RL':
-            g_, w_, al_ = arm_part(V, s, q, gid); parts.append(dict(name='arm' + q, bone='Arm' + q, g=g_, w=w_, art=al_)); h_ = hand_part(V, s, q, gid); h_.update(name='hand' + q, bone='Fore' + q); parts.append(h_)
+            g_, w_, al_ = arm_part(V, s, q, gid); parts.append(dict(name='arm' + q, bone='Arm' + q, g=g_, w=w_, art=al_)); h_ = hand_part(V, s, q, gid); h_.update(name='hand' + q, bone='Fore' + q); parts.append(h_); joints['Prop' + q] = tuple(h_['grip'])
         for q in 'RL': joints['Arm' + q] = tuple(s[q][0]); joints['Fore' + q] = tuple(s[q][1])
         joints['Head'] = (0, s['neck'] - 1.5, (s['torso'][0][3] + s['torso'][0][4]) / 2); joints['Spine'] = (0, max(12, s['torso'][-1][0]), joints['Head'][2])
         for q in s['props']:

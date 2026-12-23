@@ -3049,6 +3049,7 @@ const Battle3D = (() => {
    enrage: async function (e) {
     const a = l[e];
     if (!a) return;
+    MonModel.act(a.m, "roar", 1.4);
     // 狂暴化外觀（3D 模型有貼圖，所以要對有貼圖的材質也上色）：
     //  1. 模型整體染紅、發出一明一暗的紅光（像心跳）
     //  2. 身後兩層紅色光暈、腳下紅色法陣、紅色點光源照亮周圍
@@ -3298,7 +3299,7 @@ const Battle3D = (() => {
     const BOSS_AURA = { statue: 0x9ad8ff, giant: 0xff9838, beast: 0xffd24a, shadow: 0xa855ff, ji: 0xf0c458 };
     ((l = a.foes.map((e, a) => {
      const s = e.md,
-      o = s.boss ? 4.1 : s.elite ? 2.4 : s.myth ? 2 : 1.7,
+      o = s.boss ? 3.2 : s.elite ? 2.4 : s.myth ? 2 : 1.7,
       n = MonModel.build(s.art || e.id, o),
       i = n.userData.mon.proxy,
       r = [
@@ -3939,6 +3940,7 @@ const Battle3D = (() => {
     spawnParticles3D(pos, { count: 14, colors: [col, "#ffffff"], speed: 2.4, life: 0.4, size: 0.22 });
    },
    foeShot: async function (t, e, a, foeId) {
+    l[t] && MonModel.act(l[t].m, "attack", 0.7);
     const s = l[t],
      o = c[e];
     if (!s || !o) return;
@@ -3952,6 +3954,7 @@ const Battle3D = (() => {
     await A(z({ f: s }), z({ p: o }), el, 0.45, sk);
    },
    quake: async function (t0, e, foeId) {
+    l[t0] && MonModel.act(l[t0].m, "roar", 0.9);
     const a = l[t0];
     if (!a) return;
     const s = a.g.position.clone();
@@ -4096,6 +4099,7 @@ const Battle3D = (() => {
     if (!s) return;
     const o = s.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(s), 0.3));
     (s.mat.emissive.setHex("weak" === e || "crit" === e ? 16769658 : "miss" === e ? 0 : 16777215), B(o, e, a));
+    "miss" !== e && MonModel.act(s.m, "hurt");
     const n = s.g.position.clone(),
      i = "crit" === e;
     if (i) {
@@ -4129,6 +4133,7 @@ const Battle3D = (() => {
     const s = a.home.clone(),
      o = s.clone().add(new THREE.Vector3(1.6, 0, 0));
     (e && (F(t, 4, 4), await U(0.45), a.mat.emissive.setHex(5902352), await U(0.2), a.mat.emissive.setHex(0), W(t, e)),
+     MonModel.act(a.m, "attack", 0.55),
      await b(0.18, (t) => a.g.position.lerpVectors(s, o, w(t))),
      await b(0.22, (t) => a.g.position.lerpVectors(o, s, w(t))));
    },

@@ -139,3 +139,6 @@ for _g, _z in (('tsou', 16.3), ('tao', 17.2), ('farmer', 17), ('boatman', 18.6),
         if _p['kind'] == 'slab' and _p['bone'][:4] == 'Fore': _p['at'] = _z
 SK['kid']['props'][1:] = [ball('ForeR',-18,89,17.6,9.8,11.5,9.8), tube('ForeR',(-18,78,17.6),(-18.5,50,17.6),.25)]
 SK['boatman']['hideK'] = {0: [[(-22,50),(-8.5,50),(-8.5,31),(-22,31)]], 4: [[(8.5,50),(22,50),(22,31),(8.5,31)]]}
+# 長的、掛著的道具：另外一根骨頭（握在掌心），舉手時道具保持直立，不會橫過臉或倒過來
+for _g in ('tsou', 'tao', 'farmer', 'boatman', 'rukai', 'grandma', 'ji', 'keeper', 'kid', 'churchlady', 'basket', 'deng'):
+    for _p in SK[_g]['props']: _p['bone'] = _p['bone'].replace('Fore', 'Prop')

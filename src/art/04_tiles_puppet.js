@@ -1606,6 +1606,8 @@ const Puppet = (() => {
     );
    },
    pose: function (t, e, a, s, o, n, i) {
+    const PQ = Puppet._q || (Puppet._q = new THREE.Quaternion()),
+     PE = Puppet._e || (Puppet._e = new THREE.Euler());
     const r = t.userData,
      l = r.parts;
     if (!l) return;
@@ -1691,6 +1693,12 @@ const Puppet = (() => {
       t.userData.q = (t.userData.q || q).map((v, j) => v + (q[j] - v) * k);
       const c = t.userData.q;
       ((t.rotation.x = c[0]), (t.rotation.z = (e ? -1 : 1) * c[1]), (l.fore[e].rotation.x = c[2]));
+      // 道具抵銷手臂的轉動 → 保持直立；攻擊時往前斜，像揮出去
+      if (l.prop) {
+       const pr = l.prop[e], tl = "attack" === n && e ? 0.55 : "cast" === n ? 0.12 * wv : "ko" === n ? 0.9 : s ? 0.1 * h * (e ? 1 : -1) : 0;
+       t.userData.pt = (t.userData.pt || 0) + (tl - (t.userData.pt || 0)) * k;
+       pr.quaternion.copy(t.quaternion).multiply(l.fore[e].quaternion).invert().multiply(PQ.setFromEuler(PE.set(t.userData.pt, 0, 0)));
+      }
      });
     }
     // 3D 人物的身體以腳底為軸心傾斜：前傾、側傾時腳尖或腳跟會往下，依傾斜量把整個人往上補（倒地動作除外）

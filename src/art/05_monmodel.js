@@ -1546,6 +1546,75 @@ const MonModel = (() => {
     (j(t, e, m.color || "#9a86c0", 0.85, { eyes: ["angry", "sad", "normal"][(m.ch + (m.shape || 0)) % 3], mouth: ["grin", "wavy", "o"][(m.shape || 0) % 3] }), t.add(x(PK_SHADE(m.color || "#9a86c0"), 0.55, 0.2)), t.add(L("#4a3a2a", 0.14)));
    };
   };
+  // 怪物肢體：骨頭名稱結尾 __a 手 __l 腳 __h 頭 __e 耳 __t 尾 __w 翅膀 __n 觸手、煙 __c 螯 __f 漂浮 __s 垂掛
+  function RIG(o, e, n, s) {
+   const now = performance.now(),
+    A = (k) => {
+     const c = o.acts[k];
+     if (!c) return 0;
+     const x = (now - c.t0) / c.d;
+     if (x >= 1) return ((o.acts[k] = null), 0);
+     return Math.sin(Math.PI * Math.pow(x, 0.7));
+    },
+    at = A("attack"),
+    hu = A("hurt"),
+    ro = A("roar"),
+    S = Math.sin,
+    go = Math.min(1, 6 * (null == s ? 0.04 : s)),
+    br = S(2.4 * e + n);
+   const c = o.rig.core;
+   c.scale.set(1 - 0.006 * br, 1 + 0.014 * br, 1 + 0.006 * br);
+   c.rotation.x = 0.22 * at - 0.2 * hu - 0.12 * ro;
+   c.rotation.z = 0.02 * S(1.3 * e + n) + 0.05 * hu * S(now * 0.05);
+   for (const r of o.rig) {
+    const b = r.b.rotation,
+     sd = r.s || (r.i % 2 ? 1 : -1),
+     w = S(2.6 * e + n + 0.9 * r.i);
+    switch (r.k) {
+     case "a":
+      b.x = 0.13 * S(2.6 * e + n + (sd > 0 ? Math.PI : 0)) - (sd < 0 || !r.s ? 1.0 : 0.45) * at - 0.9 * ro + 0.3 * hu;
+      b.z = sd * (0.05 + 0.04 * br + 0.35 * ro + 0.3 * hu);
+      break;
+     case "l":
+      b.x = 0.3 * go * S(5.2 * e + n + (sd > 0 ? Math.PI : 0) + r.i) * (1 - at) + 0.18 * sd * at;
+      break;
+     case "h":
+      b.x = 0.03 * w + 0.2 * at - 0.22 * hu - 0.18 * ro;
+      b.y = 0.07 * S(0.8 * e + n);
+      b.z = 0.04 * S(1.25 * e + n) + 0.05 * ro * S(now * 0.04);
+      break;
+     case "e":
+      b.z = sd * 0.1 * Math.max(0, S(3.1 * e + n)) - sd * 0.25 * hu;
+      break;
+     case "t":
+      b.y = 0.22 * S(2.1 * e + n) + 0.6 * at * S(now * 0.02);
+      b.z = 0.06 * w;
+      break;
+     case "w": {
+      const f = S((at || ro ? 13 : 6.5) * e + n);
+      b.y = sd * (0.22 * f + 0.25 * at);
+      b.z = sd * (0.1 * f + 0.15 * ro);
+      break;
+     }
+     case "n":
+      b.z = 0.12 * w - sd * 0.25 * at;
+      b.x = 0.08 * S(1.9 * e + n + r.i) - 0.35 * at - 0.3 * ro;
+      break;
+     case "c":
+      b.x = 0.1 * w - 0.7 * at - 0.5 * ro;
+      b.z = sd * (0.06 * S(3.3 * e + n + r.i) + 0.15 * ro);
+      break;
+     case "f":
+      r.b.position.y = r.y + 0.03 * r.y * S(2.3 * e + n + 1.7 * r.i) + 0.06 * r.y * at;
+      b.z = 0.12 * S(1.7 * e + n + 1.1 * r.i);
+      break;
+     case "s":
+      b.z = 0.12 * S(1.9 * e + n + 0.6 * r.i) + 0.3 * hu * S(now * 0.02);
+      b.x = -0.45 * at;
+      break;
+    }
+   }
+  }
   return {
    build: function (t, e, a) {
     a = a || {};
@@ -1566,8 +1635,14 @@ const MonModel = (() => {
     (n.scale.setScalar(c), n.position.set((-(i.min.x + i.max.x) / 2) * c, -i.min.y * c, (-(i.min.z + i.max.z) / 2) * c));
     const d = [],
      parts = {};
+    const rig = [];
     n.traverse((t) => {
      const nm = (t.name || "").toLowerCase();
+     if (t.isBone) {
+      const m = /^(.+)__([a-z])$/.exec(nm);
+      if (m) rig.push({ b: t, k: m[2], s: /l$/.test(m[1]) ? 1 : /r$/.test(m[1]) ? -1 : 0, i: rig.length, y: t.position.y });
+      else if ("core" === nm) rig.core = t;
+     }
      if ("wingl" === nm || "wingr" === nm || "gearspin" === nm || "gearspin2" === nm || "pendulumbob" === nm || "sunorb" === nm || "halo" === nm || "clawl" === nm || "clawr" === nm) parts[nm] = t;
      t.isMesh &&
       ((t.material = t.material.clone()),
@@ -1592,6 +1667,8 @@ const MonModel = (() => {
      card: f,
      mats: d,
      parts: parts,
+     rig: rig.core ? rig : null,
+     acts: {},
      sz: e,
      front: l * c * 0.32,
      h: r * c,
@@ -1638,8 +1715,20 @@ const MonModel = (() => {
       o.parts.clawl && (o.parts.clawl.rotation.x = 0.1 * Math.sin(2.2 * e + n)),
       o.parts.clawr && (o.parts.clawr.rotation.x = -0.1 * Math.sin(2.2 * e + n)));
     }
+    if (o.rig) {
+     // 先骨架建模的怪物：身體轉動小一點（臉保持朝前），改由手、腳、翅膀、尾巴自己動
+     RIG(o, e, n, s);
+     o.pivot.rotation.y = 0.5 * (a || 0) + 0.14 * Math.sin(0.9 * e + n);
+     o.pivot.position.y = 0.6 * (null == s ? 0.04 : s) * Math.abs(Math.sin(2.6 * e + n));
+     return;
+    }
     ((o.pivot.rotation.y = (a || 0) + 0.35 * Math.sin(0.9 * e + n)),
      (o.pivot.position.y = (null == s ? 0.04 : s) * Math.abs(Math.sin(2.6 * e + n))));
+   },
+   // 播一次動作：attack（揮手、甩尾、拍翅、往前撲）、hurt（往後縮）、roar（狂暴、張手抬頭）
+   act: function (t, k, dur) {
+    const o = t && t.userData.mon;
+    o && o.rig && (o.acts[k] = { t0: performance.now(), d: 1e3 * (dur || ("hurt" === k ? 0.4 : "roar" === k ? 1.1 : 0.6)) });
    },
    silhouette: function (t, e) {
     const a = t.userData.mon;

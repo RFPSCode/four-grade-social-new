@@ -3497,24 +3497,26 @@ const Models3D = (() => {
   // 貼圖有八個方向（0、±45、±90、±135、180；+ 方向是原圖左右鏡像），頂點各有八組 UV（uv5a～uv5d 每個 vec4 兩組）。
   // 依鏡頭在模型座標的水平角度，選最接近的兩個方向，在兩個方向的正中間 ±3.5° 交叉淡化。
   // 每個部位的貼圖只含自己看得到的像素（被擋住處已補畫），不需要遮擋補色，也不需要轉頭。
-  function applyView5(mat, tilt) {
+  function applyView5(mat, tilt, dim) {
     mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
     mat.userData.vpTilt = tilt || 0;
     mat.userData.vp5 = 1;
-    mat.customProgramCacheKey = () => "view5_1_" + (tilt || 0);
+    mat.userData.vpDim = dim || 1;
+    mat.customProgramCacheKey = () => "view5_3_" + (tilt || 0) + "_" + (dim || 1);
     mat.onBeforeCompile = (sh) => {
+      sh.uniforms.dir8 = { value: dim === 0.82 ? 1 : 0 }; // 魔王、小怪：正面圖用到 37°（戰鬥時多半是這個角度，臉才不會變形）
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 uv5a; attribute vec4 uv5b; attribute vec4 uv5c; attribute vec4 uv5d;\nvarying vec2 vU0; varying vec2 vU1; varying float vT;\nvec2 pick5(int k) { if (k == 0) return uv5a.xy; if (k == -1) return uv5a.zw; if (k == -2) return uv5b.xy; if (k == -3) return uv5b.zw; if (k == 4 || k == -4) return uv5c.xy; if (k == 1) return uv5c.zw; if (k == 2) return uv5d.xy; return uv5d.zw; }")
-        .replace("#include <uv_vertex>", "#include <uv_vertex>\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float q = atan(h.x, h.y) / 0.7853982; float fl = floor(q); int k0 = int(fl); int k1 = k0 + 1; if (k1 > 4) k1 -= 8; vT = smoothstep(0.42, 0.58, q - fl); vU0 = pick5(k0); vU1 = pick5(k1); }")
+        .replace("#include <common>", "#include <common>\nattribute vec4 uv5a; attribute vec4 uv5b; attribute vec4 uv5c; attribute vec4 uv5d;\nvarying vec2 vU0; varying vec2 vU1; varying float vT;\nuniform float dir8;\nvec2 pick5(int k) { if (k == 0) return uv5a.xy; if (k == -1) return uv5a.zw; if (k == -2) return uv5b.xy; if (k == -3) return uv5b.zw; if (k == 4 || k == -4) return uv5c.xy; if (k == 1) return uv5c.zw; if (k == 2) return uv5d.xy; return uv5d.zw; }")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float q = atan(h.x, h.y) / 0.7853982; float fl = floor(q); int k0 = int(fl); int k1 = k0 + 1; if (k1 > 4) k1 -= 8; float th = dir8 > 0.5 ? (fl == 0.0 ? 0.82 : fl == -1.0 ? 0.18 : 0.5) : 0.5; vT = smoothstep(th - 0.08, th + 0.08, q - fl); vU0 = pick5(k0); vU1 = pick5(k1); }")
         .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
         .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vU0; varying vec2 vU1; varying float vT;")
-        .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= mix(texture2D(map, vU0), texture2D(map, vU1), vT);\n#endif");
+        .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= mix(texture2D(map, vU0), texture2D(map, vU1), vT);\n  diffuseColor.rgb *= " + (dim || 1).toFixed(3) + ";\n#endif");
     };
     mat.clone = function () {
       const c = THREE.MeshToonMaterial.prototype.clone.call(this);
-      return applyView5(c, this.userData.vpTilt);
+      return applyView5(c, this.userData.vpTilt, this.userData.vpDim);
     };
     mat.needsUpdate = true;
     return mat;
@@ -3530,7 +3532,7 @@ const Models3D = (() => {
     mat.userData.boneLine = line || 0;
     mat.customProgramCacheKey = () => "bonePaint5_" + tilt + "_" + (line || 0);
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", TILT_GLSL);
+      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", line && line !== 0.0065 ? TILT_GLSL.replace(" * (1.0 - smoothstep(0.4, 0.62, -dot(r.xz, f)))", "") : TILT_GLSL); // 怪物的描邊要和 applyView5 的剪切一模一樣，不然後仰時黑邊會跑到前面
       // 五層貼圖（0/45/90/135/180° 原圖由上到下）：依身體面對鏡頭的角度選層；從角色左側看時用鏡像 UV（uvS）
       if (!line) {
         sh.vertexShader = sh.vertexShader
@@ -3548,10 +3550,12 @@ const Models3D = (() => {
     mat.needsUpdate = true;
     return mat;
   }
-  let boneLineMat = null;
-  function getBoneLine() {
+  const boneLineMats = {};
+  function getBoneLine(w) {
+    w = w || 0.0065;
+    let boneLineMat = boneLineMats[w];
     if (!boneLineMat) {
-      boneLineMat = applyBonePaint(new THREE.MeshToonMaterial({ color: 0x000000, emissive: new THREE.Color(0x3a2418).convertSRGBToLinear(), side: THREE.BackSide }), 0.6, 0.0065) /* 不能用 Basic：three 不會給它 cameraPosition */;
+      boneLineMat = boneLineMats[w] = applyBonePaint(new THREE.MeshToonMaterial({ color: 0x000000, emissive: new THREE.Color(0x3a2418).convertSRGBToLinear(), side: THREE.BackSide }), 0.6, w) /* 不能用 Basic：three 不會給它 cameraPosition */;
       boneLineMat.userData.keep = 1;
     }
     return boneLineMat;
@@ -3700,7 +3704,8 @@ const Models3D = (() => {
         mat.userData.bonePaint = 1;
         mat.userData.keep = 1;
       } else if (m.extras && m.extras.viewProj === 5) {
-        applyView5(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6);
+        applyView5(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6, m.extras.line === 2 ? 0.821 : m.extras.line ? 0.82 : 1);
+        if (m.extras.line) mat.userData.outline = /^boss_/.test(m.name || "") ? 0.0105 : 0.0046; // 魔王、小怪（creaturemesh.py）：外擴描邊
         mat.userData.keep = 1;
       } else if (m.extras && m.extras.viewProj) {
         // 依三視圖重建的模型：人物、怪物剪切對準鏡頭；建築（名稱 bldg_）保持真實 3D
@@ -3795,8 +3800,8 @@ const Models3D = (() => {
         obj.receiveShadow = !paintedMat(p0.mat);
         obj.frustumCulled = false;
         skinned.push([obj, nd.skin]);
-        if (p0.mat.userData.bonePaint) {
-          const ln = new THREE.SkinnedMesh(p0.geo, getBoneLine());
+        if (p0.mat.userData.bonePaint || p0.mat.userData.outline) {
+          const ln = new THREE.SkinnedMesh(p0.geo, getBoneLine(p0.mat.userData.outline));
           ln.name = "outline"; ln.frustumCulled = false;
           ln.castShadow = ln.receiveShadow = false;
           obj.add(ln);
@@ -3896,7 +3901,7 @@ const Models3D = (() => {
       );
       loadPromise = Promise.all(
         ids.map((id) =>
-          fetch(b + "assets/models/" + id + ".glb?v=03097046")
+          fetch(b + "assets/models/" + id + ".glb?v=ee5f69d5")
             .then((r) => {
               if (!r.ok) throw new Error(r.status);
               return r.arrayBuffer();
@@ -3943,6 +3948,8 @@ const Models3D = (() => {
           arms,
           // 有前臂骨頭（先骨架建模的人物）：手肘會彎
           fore: found.forel && found.forer ? [found.forel, found.forer] : null,
+          // 手上的長道具、提著的道具（握在掌心的骨頭）：[左手, 右手]
+          prop: found.propl && found.propr ? [found.propl, found.propr] : null,
           cape: found.cape || null,
           wings: null,
           // 腳底範圍的一半（遊戲單位）：身體前傾、側傾時用來把人往上補，腳尖、腳跟不會陷進地面
@@ -5584,6 +5591,8 @@ const Puppet = (() => {
     );
    },
    pose: function (t, e, a, s, o, n, i) {
+    const PQ = Puppet._q || (Puppet._q = new THREE.Quaternion()),
+     PE = Puppet._e || (Puppet._e = new THREE.Euler());
     const r = t.userData,
      l = r.parts;
     if (!l) return;
@@ -5669,6 +5678,12 @@ const Puppet = (() => {
       t.userData.q = (t.userData.q || q).map((v, j) => v + (q[j] - v) * k);
       const c = t.userData.q;
       ((t.rotation.x = c[0]), (t.rotation.z = (e ? -1 : 1) * c[1]), (l.fore[e].rotation.x = c[2]));
+      // 道具抵銷手臂的轉動 → 保持直立；攻擊時往前斜，像揮出去
+      if (l.prop) {
+       const pr = l.prop[e], tl = "attack" === n && e ? 0.55 : "cast" === n ? 0.12 * wv : "ko" === n ? 0.9 : s ? 0.1 * h * (e ? 1 : -1) : 0;
+       t.userData.pt = (t.userData.pt || 0) + (tl - (t.userData.pt || 0)) * k;
+       pr.quaternion.copy(t.quaternion).multiply(l.fore[e].quaternion).invert().multiply(PQ.setFromEuler(PE.set(t.userData.pt, 0, 0)));
+      }
      });
     }
     // 3D 人物的身體以腳底為軸心傾斜：前傾、側傾時腳尖或腳跟會往下，依傾斜量把整個人往上補（倒地動作除外）
@@ -8256,6 +8271,75 @@ const MonModel = (() => {
     (j(t, e, m.color || "#9a86c0", 0.85, { eyes: ["angry", "sad", "normal"][(m.ch + (m.shape || 0)) % 3], mouth: ["grin", "wavy", "o"][(m.shape || 0) % 3] }), t.add(x(PK_SHADE(m.color || "#9a86c0"), 0.55, 0.2)), t.add(L("#4a3a2a", 0.14)));
    };
   };
+  // 怪物肢體：骨頭名稱結尾 __a 手 __l 腳 __h 頭 __e 耳 __t 尾 __w 翅膀 __n 觸手、煙 __c 螯 __f 漂浮 __s 垂掛
+  function RIG(o, e, n, s) {
+   const now = performance.now(),
+    A = (k) => {
+     const c = o.acts[k];
+     if (!c) return 0;
+     const x = (now - c.t0) / c.d;
+     if (x >= 1) return ((o.acts[k] = null), 0);
+     return Math.sin(Math.PI * Math.pow(x, 0.7));
+    },
+    at = A("attack"),
+    hu = A("hurt"),
+    ro = A("roar"),
+    S = Math.sin,
+    go = Math.min(1, 6 * (null == s ? 0.04 : s)),
+    br = S(2.4 * e + n);
+   const c = o.rig.core;
+   c.scale.set(1 - 0.006 * br, 1 + 0.014 * br, 1 + 0.006 * br);
+   c.rotation.x = 0.22 * at - 0.2 * hu - 0.12 * ro;
+   c.rotation.z = 0.02 * S(1.3 * e + n) + 0.05 * hu * S(now * 0.05);
+   for (const r of o.rig) {
+    const b = r.b.rotation,
+     sd = r.s || (r.i % 2 ? 1 : -1),
+     w = S(2.6 * e + n + 0.9 * r.i);
+    switch (r.k) {
+     case "a":
+      b.x = 0.13 * S(2.6 * e + n + (sd > 0 ? Math.PI : 0)) - (sd < 0 || !r.s ? 1.0 : 0.45) * at - 0.9 * ro + 0.3 * hu;
+      b.z = sd * (0.05 + 0.04 * br + 0.35 * ro + 0.3 * hu);
+      break;
+     case "l":
+      b.x = 0.3 * go * S(5.2 * e + n + (sd > 0 ? Math.PI : 0) + r.i) * (1 - at) + 0.18 * sd * at;
+      break;
+     case "h":
+      b.x = 0.03 * w + 0.2 * at - 0.22 * hu - 0.18 * ro;
+      b.y = 0.07 * S(0.8 * e + n);
+      b.z = 0.04 * S(1.25 * e + n) + 0.05 * ro * S(now * 0.04);
+      break;
+     case "e":
+      b.z = sd * 0.1 * Math.max(0, S(3.1 * e + n)) - sd * 0.25 * hu;
+      break;
+     case "t":
+      b.y = 0.22 * S(2.1 * e + n) + 0.6 * at * S(now * 0.02);
+      b.z = 0.06 * w;
+      break;
+     case "w": {
+      const f = S((at || ro ? 13 : 6.5) * e + n);
+      b.y = sd * (0.22 * f + 0.25 * at);
+      b.z = sd * (0.1 * f + 0.15 * ro);
+      break;
+     }
+     case "n":
+      b.z = 0.12 * w - sd * 0.25 * at;
+      b.x = 0.08 * S(1.9 * e + n + r.i) - 0.35 * at - 0.3 * ro;
+      break;
+     case "c":
+      b.x = 0.1 * w - 0.7 * at - 0.5 * ro;
+      b.z = sd * (0.06 * S(3.3 * e + n + r.i) + 0.15 * ro);
+      break;
+     case "f":
+      r.b.position.y = r.y + 0.03 * r.y * S(2.3 * e + n + 1.7 * r.i) + 0.06 * r.y * at;
+      b.z = 0.12 * S(1.7 * e + n + 1.1 * r.i);
+      break;
+     case "s":
+      b.z = 0.12 * S(1.9 * e + n + 0.6 * r.i) + 0.3 * hu * S(now * 0.02);
+      b.x = -0.45 * at;
+      break;
+    }
+   }
+  }
   return {
    build: function (t, e, a) {
     a = a || {};
@@ -8276,8 +8360,14 @@ const MonModel = (() => {
     (n.scale.setScalar(c), n.position.set((-(i.min.x + i.max.x) / 2) * c, -i.min.y * c, (-(i.min.z + i.max.z) / 2) * c));
     const d = [],
      parts = {};
+    const rig = [];
     n.traverse((t) => {
      const nm = (t.name || "").toLowerCase();
+     if (t.isBone) {
+      const m = /^(.+)__([a-z])$/.exec(nm);
+      if (m) rig.push({ b: t, k: m[2], s: /l$/.test(m[1]) ? 1 : /r$/.test(m[1]) ? -1 : 0, i: rig.length, y: t.position.y });
+      else if ("core" === nm) rig.core = t;
+     }
      if ("wingl" === nm || "wingr" === nm || "gearspin" === nm || "gearspin2" === nm || "pendulumbob" === nm || "sunorb" === nm || "halo" === nm || "clawl" === nm || "clawr" === nm) parts[nm] = t;
      t.isMesh &&
       ((t.material = t.material.clone()),
@@ -8302,6 +8392,8 @@ const MonModel = (() => {
      card: f,
      mats: d,
      parts: parts,
+     rig: rig.core ? rig : null,
+     acts: {},
      sz: e,
      front: l * c * 0.32,
      h: r * c,
@@ -8348,8 +8440,20 @@ const MonModel = (() => {
       o.parts.clawl && (o.parts.clawl.rotation.x = 0.1 * Math.sin(2.2 * e + n)),
       o.parts.clawr && (o.parts.clawr.rotation.x = -0.1 * Math.sin(2.2 * e + n)));
     }
+    if (o.rig) {
+     // 先骨架建模的怪物：身體轉動小一點（臉保持朝前），改由手、腳、翅膀、尾巴自己動
+     RIG(o, e, n, s);
+     o.pivot.rotation.y = 0.5 * (a || 0) + 0.14 * Math.sin(0.9 * e + n);
+     o.pivot.position.y = 0.6 * (null == s ? 0.04 : s) * Math.abs(Math.sin(2.6 * e + n));
+     return;
+    }
     ((o.pivot.rotation.y = (a || 0) + 0.35 * Math.sin(0.9 * e + n)),
      (o.pivot.position.y = (null == s ? 0.04 : s) * Math.abs(Math.sin(2.6 * e + n))));
+   },
+   // 播一次動作：attack（揮手、甩尾、拍翅、往前撲）、hurt（往後縮）、roar（狂暴、張手抬頭）
+   act: function (t, k, dur) {
+    const o = t && t.userData.mon;
+    o && o.rig && (o.acts[k] = { t0: performance.now(), d: 1e3 * (dur || ("hurt" === k ? 0.4 : "roar" === k ? 1.1 : 0.6)) });
    },
    silhouette: function (t, e) {
     const a = t.userData.mon;
@@ -13460,6 +13564,7 @@ const Battle3D = (() => {
    enrage: async function (e) {
     const a = l[e];
     if (!a) return;
+    MonModel.act(a.m, "roar", 1.4);
     // 狂暴化外觀（3D 模型有貼圖，所以要對有貼圖的材質也上色）：
     //  1. 模型整體染紅、發出一明一暗的紅光（像心跳）
     //  2. 身後兩層紅色光暈、腳下紅色法陣、紅色點光源照亮周圍
@@ -13709,7 +13814,7 @@ const Battle3D = (() => {
     const BOSS_AURA = { statue: 0x9ad8ff, giant: 0xff9838, beast: 0xffd24a, shadow: 0xa855ff, ji: 0xf0c458 };
     ((l = a.foes.map((e, a) => {
      const s = e.md,
-      o = s.boss ? 4.1 : s.elite ? 2.4 : s.myth ? 2 : 1.7,
+      o = s.boss ? 3.2 : s.elite ? 2.4 : s.myth ? 2 : 1.7,
       n = MonModel.build(s.art || e.id, o),
       i = n.userData.mon.proxy,
       r = [
@@ -14350,6 +14455,7 @@ const Battle3D = (() => {
     spawnParticles3D(pos, { count: 14, colors: [col, "#ffffff"], speed: 2.4, life: 0.4, size: 0.22 });
    },
    foeShot: async function (t, e, a, foeId) {
+    l[t] && MonModel.act(l[t].m, "attack", 0.7);
     const s = l[t],
      o = c[e];
     if (!s || !o) return;
@@ -14363,6 +14469,7 @@ const Battle3D = (() => {
     await A(z({ f: s }), z({ p: o }), el, 0.45, sk);
    },
    quake: async function (t0, e, foeId) {
+    l[t0] && MonModel.act(l[t0].m, "roar", 0.9);
     const a = l[t0];
     if (!a) return;
     const s = a.g.position.clone();
@@ -14507,6 +14614,7 @@ const Battle3D = (() => {
     if (!s) return;
     const o = s.g.position.clone().add(new THREE.Vector3(0, 0.55 * FOE_H(s), 0.3));
     (s.mat.emissive.setHex("weak" === e || "crit" === e ? 16769658 : "miss" === e ? 0 : 16777215), B(o, e, a));
+    "miss" !== e && MonModel.act(s.m, "hurt");
     const n = s.g.position.clone(),
      i = "crit" === e;
     if (i) {
@@ -14540,6 +14648,7 @@ const Battle3D = (() => {
     const s = a.home.clone(),
      o = s.clone().add(new THREE.Vector3(1.6, 0, 0));
     (e && (F(t, 4, 4), await U(0.45), a.mat.emissive.setHex(5902352), await U(0.2), a.mat.emissive.setHex(0), W(t, e)),
+     MonModel.act(a.m, "attack", 0.55),
      await b(0.18, (t) => a.g.position.lerpVectors(s, o, w(t))),
      await b(0.22, (t) => a.g.position.lerpVectors(o, s, w(t))));
    },

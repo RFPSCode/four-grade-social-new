@@ -156,24 +156,26 @@ const Models3D = (() => {
   // 貼圖有八個方向（0、±45、±90、±135、180；+ 方向是原圖左右鏡像），頂點各有八組 UV（uv5a～uv5d 每個 vec4 兩組）。
   // 依鏡頭在模型座標的水平角度，選最接近的兩個方向，在兩個方向的正中間 ±3.5° 交叉淡化。
   // 每個部位的貼圖只含自己看得到的像素（被擋住處已補畫），不需要遮擋補色，也不需要轉頭。
-  function applyView5(mat, tilt) {
+  function applyView5(mat, tilt, dim) {
     mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
     mat.userData.vpTilt = tilt || 0;
     mat.userData.vp5 = 1;
-    mat.customProgramCacheKey = () => "view5_1_" + (tilt || 0);
+    mat.userData.vpDim = dim || 1;
+    mat.customProgramCacheKey = () => "view5_3_" + (tilt || 0) + "_" + (dim || 1);
     mat.onBeforeCompile = (sh) => {
+      sh.uniforms.dir8 = { value: dim === 0.82 ? 1 : 0 }; // 魔王、小怪：正面圖用到 37°（戰鬥時多半是這個角度，臉才不會變形）
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 uv5a; attribute vec4 uv5b; attribute vec4 uv5c; attribute vec4 uv5d;\nvarying vec2 vU0; varying vec2 vU1; varying float vT;\nvec2 pick5(int k) { if (k == 0) return uv5a.xy; if (k == -1) return uv5a.zw; if (k == -2) return uv5b.xy; if (k == -3) return uv5b.zw; if (k == 4 || k == -4) return uv5c.xy; if (k == 1) return uv5c.zw; if (k == 2) return uv5d.xy; return uv5d.zw; }")
-        .replace("#include <uv_vertex>", "#include <uv_vertex>\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float q = atan(h.x, h.y) / 0.7853982; float fl = floor(q); int k0 = int(fl); int k1 = k0 + 1; if (k1 > 4) k1 -= 8; vT = smoothstep(0.42, 0.58, q - fl); vU0 = pick5(k0); vU1 = pick5(k1); }")
+        .replace("#include <common>", "#include <common>\nattribute vec4 uv5a; attribute vec4 uv5b; attribute vec4 uv5c; attribute vec4 uv5d;\nvarying vec2 vU0; varying vec2 vU1; varying float vT;\nuniform float dir8;\nvec2 pick5(int k) { if (k == 0) return uv5a.xy; if (k == -1) return uv5a.zw; if (k == -2) return uv5b.xy; if (k == -3) return uv5b.zw; if (k == 4 || k == -4) return uv5c.xy; if (k == 1) return uv5c.zw; if (k == 2) return uv5d.xy; return uv5d.zw; }")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float q = atan(h.x, h.y) / 0.7853982; float fl = floor(q); int k0 = int(fl); int k1 = k0 + 1; if (k1 > 4) k1 -= 8; float th = dir8 > 0.5 ? (fl == 0.0 ? 0.82 : fl == -1.0 ? 0.18 : 0.5) : 0.5; vT = smoothstep(th - 0.08, th + 0.08, q - fl); vU0 = pick5(k0); vU1 = pick5(k1); }")
         .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
         .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vU0; varying vec2 vU1; varying float vT;")
-        .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= mix(texture2D(map, vU0), texture2D(map, vU1), vT);\n#endif");
+        .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= mix(texture2D(map, vU0), texture2D(map, vU1), vT);\n  diffuseColor.rgb *= " + (dim || 1).toFixed(3) + ";\n#endif");
     };
     mat.clone = function () {
       const c = THREE.MeshToonMaterial.prototype.clone.call(this);
-      return applyView5(c, this.userData.vpTilt);
+      return applyView5(c, this.userData.vpTilt, this.userData.vpDim);
     };
     mat.needsUpdate = true;
     return mat;
@@ -189,7 +191,7 @@ const Models3D = (() => {
     mat.userData.boneLine = line || 0;
     mat.customProgramCacheKey = () => "bonePaint5_" + tilt + "_" + (line || 0);
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", TILT_GLSL);
+      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", line && line !== 0.0065 ? TILT_GLSL.replace(" * (1.0 - smoothstep(0.4, 0.62, -dot(r.xz, f)))", "") : TILT_GLSL); // 怪物的描邊要和 applyView5 的剪切一模一樣，不然後仰時黑邊會跑到前面
       // 五層貼圖（0/45/90/135/180° 原圖由上到下）：依身體面對鏡頭的角度選層；從角色左側看時用鏡像 UV（uvS）
       if (!line) {
         sh.vertexShader = sh.vertexShader
@@ -207,10 +209,12 @@ const Models3D = (() => {
     mat.needsUpdate = true;
     return mat;
   }
-  let boneLineMat = null;
-  function getBoneLine() {
+  const boneLineMats = {};
+  function getBoneLine(w) {
+    w = w || 0.0065;
+    let boneLineMat = boneLineMats[w];
     if (!boneLineMat) {
-      boneLineMat = applyBonePaint(new THREE.MeshToonMaterial({ color: 0x000000, emissive: new THREE.Color(0x3a2418).convertSRGBToLinear(), side: THREE.BackSide }), 0.6, 0.0065) /* 不能用 Basic：three 不會給它 cameraPosition */;
+      boneLineMat = boneLineMats[w] = applyBonePaint(new THREE.MeshToonMaterial({ color: 0x000000, emissive: new THREE.Color(0x3a2418).convertSRGBToLinear(), side: THREE.BackSide }), 0.6, w) /* 不能用 Basic：three 不會給它 cameraPosition */;
       boneLineMat.userData.keep = 1;
     }
     return boneLineMat;
@@ -359,7 +363,8 @@ const Models3D = (() => {
         mat.userData.bonePaint = 1;
         mat.userData.keep = 1;
       } else if (m.extras && m.extras.viewProj === 5) {
-        applyView5(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6);
+        applyView5(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6, m.extras.line === 2 ? 0.821 : m.extras.line ? 0.82 : 1);
+        if (m.extras.line) mat.userData.outline = /^boss_/.test(m.name || "") ? 0.0105 : 0.0046; // 魔王、小怪（creaturemesh.py）：外擴描邊
         mat.userData.keep = 1;
       } else if (m.extras && m.extras.viewProj) {
         // 依三視圖重建的模型：人物、怪物剪切對準鏡頭；建築（名稱 bldg_）保持真實 3D
@@ -454,8 +459,8 @@ const Models3D = (() => {
         obj.receiveShadow = !paintedMat(p0.mat);
         obj.frustumCulled = false;
         skinned.push([obj, nd.skin]);
-        if (p0.mat.userData.bonePaint) {
-          const ln = new THREE.SkinnedMesh(p0.geo, getBoneLine());
+        if (p0.mat.userData.bonePaint || p0.mat.userData.outline) {
+          const ln = new THREE.SkinnedMesh(p0.geo, getBoneLine(p0.mat.userData.outline));
           ln.name = "outline"; ln.frustumCulled = false;
           ln.castShadow = ln.receiveShadow = false;
           obj.add(ln);
@@ -602,6 +607,8 @@ const Models3D = (() => {
           arms,
           // 有前臂骨頭（先骨架建模的人物）：手肘會彎
           fore: found.forel && found.forer ? [found.forel, found.forer] : null,
+          // 手上的長道具、提著的道具（握在掌心的骨頭）：[左手, 右手]
+          prop: found.propl && found.propr ? [found.propl, found.propr] : null,
           cape: found.cape || null,
           wings: null,
           // 腳底範圍的一半（遊戲單位）：身體前傾、側傾時用來把人往上補，腳尖、腳跟不會陷進地面

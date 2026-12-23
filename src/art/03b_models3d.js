@@ -152,6 +152,33 @@ const Models3D = (() => {
     return mat;
   }
 
+  // ===== 五視圖重建的模型（tools/models3d/five.py）=====
+  // 貼圖有八個方向（0、±45、±90、±135、180；+ 方向是原圖左右鏡像），頂點各有八組 UV（uv5a～uv5d 每個 vec4 兩組）。
+  // 依鏡頭在模型座標的水平角度，選最接近的兩個方向，在兩個方向的正中間 ±3.5° 交叉淡化。
+  // 每個部位的貼圖只含自己看得到的像素（被擋住處已補畫），不需要遮擋補色，也不需要轉頭。
+  function applyView5(mat, tilt) {
+    mat.defines = Object.assign({}, mat.defines, { VP_TILT: (tilt || 0).toFixed(3), VP_TILT_ON: tilt ? 1 : 0 });
+    mat.userData.vpTilt = tilt || 0;
+    mat.userData.vp5 = 1;
+    mat.customProgramCacheKey = () => "view5_1_" + (tilt || 0);
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec4 uv5a; attribute vec4 uv5b; attribute vec4 uv5c; attribute vec4 uv5d;\nvarying vec2 vU0; varying vec2 vU1; varying float vT;\nvec2 pick5(int k) { if (k == 0) return uv5a.xy; if (k == -1) return uv5a.zw; if (k == -2) return uv5b.xy; if (k == -3) return uv5b.zw; if (k == 4 || k == -4) return uv5c.xy; if (k == 1) return uv5c.zw; if (k == 2) return uv5d.xy; return uv5d.zw; }")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\n{\n#if __VERSION__ >= 300\n vec3 od = inverse(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#else\n vec3 od = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);\n#endif\n vec2 h = normalize(od.xz + vec2(1e-4, 0.0)); float q = atan(h.x, h.y) / 0.7853982; float fl = floor(q); int k0 = int(fl); int k1 = k0 + 1; if (k1 > 4) k1 -= 8; vT = smoothstep(0.42, 0.58, q - fl); vU0 = pick5(k0); vU1 = pick5(k1); }")
+        .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.75));")
+        .replace("#include <project_vertex>", "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n#if VP_TILT_ON == 1\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n  vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n  vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0); }\n#endif\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vU0; varying vec2 vU1; varying float vT;")
+        .replace("#include <map_fragment>", "#ifdef USE_MAP\n  diffuseColor *= mix(texture2D(map, vU0), texture2D(map, vU1), vT);\n#endif");
+    };
+    mat.clone = function () {
+      const c = THREE.MeshToonMaterial.prototype.clone.call(this);
+      return applyView5(c, this.userData.vpTilt);
+    };
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   const COMP_CNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
   const COMP_ARR = {
     5120: Int8Array,
@@ -290,7 +317,10 @@ const Models3D = (() => {
       }
       const mat = new THREE.MeshToonMaterial(opts);
       mat.userData.keep = 1;
-      if (m.extras && m.extras.viewProj) {
+      if (m.extras && m.extras.viewProj === 5) {
+        applyView5(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6);
+        mat.userData.keep = 1;
+      } else if (m.extras && m.extras.viewProj) {
         // 依三視圖重建的模型：人物、怪物剪切對準鏡頭；建築（名稱 bldg_）保持真實 3D
         applyViewProj(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6, !/^(bldg_|mob_|boss_)/.test(m.name || "") && !/^(yan|li|deng)$/.test(m.name || ""));
         mat.userData.keep = 1;
@@ -319,6 +349,7 @@ const Models3D = (() => {
         }
         // 三視圖投影：側面、背面 UV 與遮擋補色；骨架權重
         [["TEXCOORD_1", "uvS"], ["TEXCOORD_2", "uvB"], ["_OCCF", "_occf"], ["_OCCS", "_occs"], ["_OCCB", "_occb"],
+         ["_UV5A", "uv5a"], ["_UV5B", "uv5b"], ["_UV5C", "uv5c"], ["_UV5D", "uv5d"],
          ["JOINTS_0", "skinIndex"], ["WEIGHTS_0", "skinWeight"]].forEach(([k, nm]) => {
           if (attrs[k] == null) return;
           const d = readAccessor(gltf, bin, attrs[k]);

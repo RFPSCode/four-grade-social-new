@@ -41,7 +41,7 @@ class GLB:
     def node(self, **kw):
         self.j["nodes"].append({k: v for k, v in kw.items() if v is not None}); return len(self.j["nodes"]) - 1
 
-    def mesh(self, P, N, UV, F, mat, joints=None, weights=None, name="mesh", extra_uv=(), extra_attrs=None):
+    def mesh(self, P, N, UV, F, mat, joints=None, weights=None, name="mesh", extra_uv=(), extra_attrs=None, extra_float=None):
         attrs = {"POSITION": self.acc(P.astype(np.float32), "VEC3", 34962, True),
                  "NORMAL": self.acc(N.astype(np.float32), "VEC3", 34962),
                  "TEXCOORD_0": self.acc(UV.astype(np.float32), "VEC2", 34962)}
@@ -49,6 +49,8 @@ class GLB:
             attrs["TEXCOORD_%d" % (i + 1)] = self.acc(uv.astype(np.float32), "VEC2", 34962)
         for nm, arr in (extra_attrs or {}).items():   # 自訂屬性（名稱以 _ 開頭），uint8 正規化
             attrs[nm] = self.acc(arr.astype(np.uint8), "VEC4", 34962, normalized=True)
+        for nm, arr in (extra_float or {}).items():   # 自訂屬性（VEC4，0～1）：五視圖的八組 UV，存成 uint16 正規化省一半大小
+            attrs[nm] = self.acc(np.round(np.clip(arr, 0, 1) * 65535).astype(np.uint16), "VEC4", 34962, normalized=True)
         if joints is not None:
             attrs["JOINTS_0"] = self.acc(joints.astype(np.uint8), "VEC4", 34962)
             w8 = np.round(weights / np.maximum(weights.sum(1, keepdims=True), 1e-9) * 255).astype(np.int32)

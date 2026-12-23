@@ -181,8 +181,8 @@ def export(M, path, jpg_quality=82, emissive=False):
         if ch: g.j['nodes'][ids[j]]['children'] = ch
     ibm = np.stack([np.linalg.inv(np.array([[1, 0, 0, pos[j][0]], [0, 1, 0, pos[j][1]], [0, 0, 1, pos[j][2]], [0, 0, 0, 1]], float)).T for j in range(8)])
     sk = g.skin(ids, ibm, ids[0])
-    me = g.mesh(P, N, UV, F, mat, J, W, M['name'], extra_uv=(M['UV1'], M['UV2']) if M.get('proj') else (), extra_attrs=occ_attrs(M))
-    if M.get('proj'): g.j['materials'][mat]['extras'] = {'viewProj': 1}
+    me = g.mesh(P, N, UV, F, mat, J, W, M['name'], extra_uv=(M['UV1'], M['UV2']) if M.get('proj') and M.get('UV5') is None else (), extra_attrs=occ_attrs(M), extra_float=M.get('UV5'))
+    if M.get('proj'): g.j['materials'][mat]['extras'] = {'viewProj': 5 if M.get('UV5') is not None else 1}
     mesh_node = g.node(name=M['name'], mesh=me, skin=sk)
     top = g.node(name=M['name'] + '_root', children=[ids[0], mesh_node])
     g.j['scenes'][0]['nodes'] = [top]
@@ -233,8 +233,8 @@ def export_static(M, path, jpg_quality=82):
     g = GLB()
     ok, jpg = cv2.imencode('.jpg', M['atlas'][:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, jpg_quality])
     mat = g.material(g.image(jpg.tobytes()), M['name'])
-    me = g.mesh(M['P'], M['N'], M['UV'], M['F'], mat, name=M['name'], extra_uv=(M['UV1'], M['UV2']) if M.get('proj') else (), extra_attrs=occ_attrs(M))
-    if M.get('proj'): g.j['materials'][mat]['extras'] = {'viewProj': 1}
+    me = g.mesh(M['P'], M['N'], M['UV'], M['F'], mat, name=M['name'], extra_uv=(M['UV1'], M['UV2']) if M.get('proj') and M.get('UV5') is None else (), extra_attrs=occ_attrs(M), extra_float=M.get('UV5'))
+    if M.get('proj'): g.j['materials'][mat]['extras'] = {'viewProj': 5 if M.get('UV5') is not None else 1}
     g.j['scenes'][0]['nodes'] = [g.node(name=M['name'], mesh=me)]
     return dict(size=g.write(path), tris=len(M['F']))
 

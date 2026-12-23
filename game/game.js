@@ -3896,7 +3896,7 @@ const Models3D = (() => {
       );
       loadPromise = Promise.all(
         ids.map((id) =>
-          fetch(b + "assets/models/" + id + ".glb?v=__MODELVER__")
+          fetch(b + "assets/models/" + id + ".glb?v=03097046")
             .then((r) => {
               if (!r.ok) throw new Error(r.status);
               return r.arrayBuffer();

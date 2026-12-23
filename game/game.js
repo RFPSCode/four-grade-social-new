@@ -3520,6 +3520,34 @@ const Models3D = (() => {
     return mat;
   }
 
+  // ===== 先骨架、再多邊形、最後貼圖的人物（tools/models3d/bonemesh.py）=====
+  // 貼圖固定在多邊形上（一般 UV），不隨鏡頭換圖，手腳怎麼動都不會拉扯或跳圖。
+  // tilt：和其他人物一樣依鏡頭仰角剪切，讓人物正對斜上方的鏡頭站著。line：外擴的描邊層（漫畫輪廓線）。
+  const TILT_GLSL = "vec4 vpW = modelMatrix * vec4(transformed, 1.0);\n{ vec3 anc = modelMatrix[3].xyz; vec3 r = vpW.xyz - anc; vec3 cd = cameraPosition - anc;\n vec2 f = normalize(cd.xz + vec2(1e-4, 0.0)); float p = atan(cd.y, length(cd.xz)) * float(VP_TILT);\n vpW.y = anc.y + r.y / cos(p) + dot(r.xz, f) * tan(p) * clamp(r.y / 0.18, 0.0, 1.0) * (1.0 - smoothstep(0.4, 0.62, -dot(r.xz, f))); }\nvec4 mvPosition = viewMatrix * vpW;\ngl_Position = projectionMatrix * mvPosition;"; // 倒地（往後躺）時不剪切，頭才不會翻面變黑
+  function applyBonePaint(mat, tilt, line) {
+    mat.defines = Object.assign({}, mat.defines, { VP_TILT: tilt.toFixed(3) });
+    mat.userData.vpTilt = tilt;
+    mat.userData.boneLine = line || 0;
+    mat.customProgramCacheKey = () => "bonePaint3_" + tilt + "_" + (line || 0);
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", TILT_GLSL);
+      if (line) sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = position + normal * " + line.toFixed(5) + ";");
+      else sh.vertexShader = sh.vertexShader.replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\ntransformedNormal = normalize(mix(transformedNormal, vec3(0.0, 0.0, 1.0), 0.6));");
+    };
+    const proto = Object.getPrototypeOf(mat);
+    mat.clone = function () { return applyBonePaint(proto.clone.call(this), tilt, line); };
+    mat.needsUpdate = true;
+    return mat;
+  }
+  let boneLineMat = null;
+  function getBoneLine() {
+    if (!boneLineMat) {
+      boneLineMat = applyBonePaint(new THREE.MeshToonMaterial({ color: 0x000000, emissive: new THREE.Color(0x3a2418).convertSRGBToLinear(), side: THREE.BackSide }), 0.6, 0.0065) /* 不能用 Basic：three 不會給它 cameraPosition */;
+      boneLineMat.userData.keep = 1;
+    }
+    return boneLineMat;
+  }
+
   const COMP_CNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
   const COMP_ARR = {
     5120: Int8Array,
@@ -3658,7 +3686,11 @@ const Models3D = (() => {
       }
       const mat = new THREE.MeshToonMaterial(opts);
       mat.userData.keep = 1;
-      if (m.extras && m.extras.viewProj === 5) {
+      if (m.extras && m.extras.bonePaint) {
+        applyBonePaint(mat, 0.6, 0);
+        mat.userData.bonePaint = 1;
+        mat.userData.keep = 1;
+      } else if (m.extras && m.extras.viewProj === 5) {
         applyView5(mat, /^bldg_/.test(m.name || "") ? 0 : 0.6);
         mat.userData.keep = 1;
       } else if (m.extras && m.extras.viewProj) {
@@ -3754,6 +3786,13 @@ const Models3D = (() => {
         obj.receiveShadow = !paintedMat(p0.mat);
         obj.frustumCulled = false;
         skinned.push([obj, nd.skin]);
+        if (p0.mat.userData.bonePaint) {
+          const ln = new THREE.SkinnedMesh(p0.geo, getBoneLine());
+          ln.name = "outline"; ln.frustumCulled = false;
+          ln.castShadow = ln.receiveShadow = false;
+          obj.add(ln);
+          skinned.push([ln, nd.skin]);
+        }
       } else if (jointSet.has(nodeIdx)) {
         obj = new THREE.Bone();
       } else if (nd.mesh != null) {
@@ -3893,6 +3932,8 @@ const Models3D = (() => {
           head: found.head || null,
           legs,
           arms,
+          // 有前臂骨頭（先骨架建模的人物）：手肘會彎
+          fore: found.forel && found.forer ? [found.forel, found.forer] : null,
           cape: found.cape || null,
           wings: null,
           // 腳底範圍的一半（遊戲單位）：身體前傾、側傾時用來把人往上補，腳尖、腳跟不會陷進地面
@@ -5598,9 +5639,29 @@ const Puppet = (() => {
     // 依三視圖重建的 3D 人物：手臂是從身體上「長出來」的，舉太高會露出三視圖沒畫到的內側。
     // 動作幅度收小（攻擊手往前平舉、施法往前上舉），看起來仍清楚，貼圖不會被拉開
     r.glb &&
+     !l.fore &&
      l.arms.forEach((t) => {
       ((t.rotation.x *= 0.55), (t.rotation.z *= 0.6));
      });
+    // 先骨架建模的人物：肩膀、手肘分開轉。[肩前後, 肩外張, 肘彎]；0＝左手、1＝右手。x 負＝往前舉
+    if (r.glb && l.fore) {
+     const wv = Math.sin(6 * o),
+      P2 = {
+       attack: [[0.35, 0.12, -0.9], [-1.55, 0.05, -0.25]],
+       cast: [[-1.75, 0.22, -0.45 + 0.05 * wv], [-1.75, 0.22, -0.45 - 0.05 * wv]],
+       hurt: [[-0.35, 0.4, -0.7], [-0.35, 0.4, -0.7]],
+       victory: [[-2.55, 0.3, -0.35 + 0.15 * wv], [-2.55, 0.3, -0.35 - 0.15 * wv]],
+       guard: [[-0.7, -0.08, -1.45], [-0.85, -0.08, -1.45]],
+       ko: [[-0.15, 0.35, -0.2], [-0.1, 0.45, -0.3]],
+      }[n];
+     l.arms.forEach((t, e) => {
+      const q = P2 ? P2[e] : s ? [0.8 * t.rotation.x, 0.03, -0.28 - 0.18 * h * (e ? -1 : 1)] : [t.rotation.x, Math.abs(t.rotation.z) * 0.6, -0.06 - 0.03 * br];
+      const k = Math.min(1, 14 * (i || 0.016));
+      t.userData.q = (t.userData.q || q).map((v, j) => v + (q[j] - v) * k);
+      const c = t.userData.q;
+      ((t.rotation.x = c[0]), (t.rotation.z = (e ? -1 : 1) * c[1]), (l.fore[e].rotation.x = c[2]));
+     });
+    }
     // 3D 人物的身體以腳底為軸心傾斜：前傾、側傾時腳尖或腳跟會往下，依傾斜量把整個人往上補（倒地動作除外）
     r.glb &&
      l.body &&

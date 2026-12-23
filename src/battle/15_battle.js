@@ -500,15 +500,15 @@ const Battle = (() => {
         a = G.state.members[t];
        a.hp <= 0 && -1 !== r.t && (a.hp = 1);
        const s = Math.round(e.hp * n.pow) + 4;
-       ((a.hp = Math.min(e.hp, a.hp + s)), Engine.renderer && Battle3D.heal(t, r.k));
+       a.hp = Math.min(e.hp, a.hp + s);
       }),
       g(m(e, r.k), t.length > 1),
-      Engine.renderer && Battle3D.active && Battle3D.focus(e, 4),
+      b(`${l} 使用 ${m(e, r.k)}。${n.desc}`),
+      Engine.renderer && Battle3D.active ? await Battle3D.healSkill(e, t, r.k, h(e)) : await a(600),
       c(),
       t.forEach((t) => M(t, "+回復", "heal")),
       Music.sfx("heal"),
-      b(`${l} 使用 ${m(e, r.k)}。`),
-      await a(900),
+      await a(500),
       "normal"
      );
     }

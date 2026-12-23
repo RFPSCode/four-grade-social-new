@@ -48,7 +48,7 @@ def load(gid, path):
     for k in range(5):
         mk = M[k]; l2, n2 = ndi.label(ndi.binary_dilation(mk, iterations=6))
         if n2 > 1: sz = ndi.sum(mk, l2, range(1, n2 + 1)); mk = mk & np.isin(l2, [i + 1 for i in range(n2) if sz[i] >= .02 * sz.max()])
-        ys, xs = np.nonzero(mk); x0, x1 = max(0, xs.min() - 60), min(W, xs.max() + 60); I = im[:, x0:x1].copy(); mk = mk[:, x0:x1]
+        ys, xs = np.nonzero(mk); x0, x1 = max(0, xs.min() - o.get('pad', 60)), min(W, xs.max() + o.get('pad', 60)); I = im[:, x0:x1].copy(); mk = mk[:, x0:x1]
         if k in o.get('flip', ()): I = I[:, ::-1].copy(); mk = mk[:, ::-1].copy()
         bot, top = ys.max(), ys.min(); h = bot - top
         if Hf is None: Hf = h
@@ -156,7 +156,17 @@ def puff(p, V, u):
     if e > .02 and len(F) > nf:                            # 側牆朝左右（x）還是前後（z），或朝上下
         a = P[F[nf:]]; c_ = np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]); c_ /= np.maximum(1e-9, np.linalg.norm(c_, axis=1, keepdims=True)); h_ = c_[:, 0 if b == 0 else 2]
         t_ = np.where(np.abs(h_) > .55, np.where(h_ > 0, 2, 3), 4); vg[F[nf:].ravel()] = np.repeat(t_, 3)
+    if o.get('sag'): P, F, vg = sag(P, F, vg, o['sag'])
     k = np.unique(F); r = np.full(len(P), -1); r[k] = np.arange(len(k)); p['vg'] = vg[k]; return P[k], r[F]
+
+def sag(P, F, vg, pts, st=12.):
+    """沿 x 方向上下彎（例如中間下陷的瓦片）：先把橫向的長三角形切短，再依 pts＝[(x, 高低)] 移動。"""
+    P = list(P); vg = list(vg); Q = [tuple(t) for t in F]; out = []
+    while Q:
+        t = Q.pop(); e = [abs(P[t[i]][0] - P[t[(i + 1) % 3]][0]) for i in range(3)]; i = int(np.argmax(e))
+        if e[i] <= st: out.append(t); continue
+        a, b, c = t[i], t[(i + 1) % 3], t[(i + 2) % 3]; m = len(P); P.append((P[a] + P[b]) / 2); vg.append(vg[a]); Q += [(a, m, c), (m, b, c)]
+    P = np.array(P); q = np.array(sorted(pts), float); P[:, 1] += np.interp(P[:, 0], q[:, 0], q[:, 1]); return P, np.array(out), np.array(vg)
 
 def tube(pts, rad, closed=False, n=None, na=12):
     J = np.array(pts, float);
@@ -178,6 +188,32 @@ def tube(pts, rad, closed=False, n=None, na=12):
     if ((c * (q - C[i])).sum(1) > 0).mean() < .5: F = F[:, ::-1]
     return P, F, tuv
 
+def strip_tube(V, u, k, pts, r, bright, na=16, n=110):
+    """pts＝第 k 張圖上的中心線 (圖上x, y, z)，頭尾相接。把原圖沿中心線拉直成長條當貼圖，花紋不重複。"""
+    J = np.array(pts, float); J = np.concatenate([J, J[:1]]); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(J[:, :2], axis=0), axis=1))]; t = np.linspace(0, L[-1], n + 1); C = np.stack([np.interp(t, L, J[:, i]) for i in range(3)], 1)[:-1]
+    C = ndi.gaussian_filter1d(C, 1.8, axis=0, mode='wrap'); C = np.concatenate([C, C[:1]]); T = np.gradient(np.concatenate([C[-3:-1], C, C[1:3]]), axis=0)[2:-2]; T2 = T[:, :2] / np.linalg.norm(T[:, :2], axis=1, keepdims=True); N2 = np.stack([-T2[:, 1], T2[:, 0]], 1)
+    W = int(2 * r * u); H = int(L[-1] * u); vi = np.linspace(0, n, H); c = np.linspace(-1, 1, W)[None] * r * .8; P0 = np.stack([np.interp(vi, np.arange(n + 1), C[:, i]) for i in (0, 1)], 1); NN = np.stack([np.interp(vi, np.arange(n + 1), N2[:, i]) for i in (0, 1)], 1)
+    X = V[k]['uc'] + (P0[:, :1] + c * NN[:, :1]) * u; Y = V[k]['bot'] - (P0[:, 1:] + c * NN[:, 1:]) * u; S = cv2.remap(V[k]['im'], X.astype(np.float32), Y.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    a, b = bright; ia, ib = int(a * H), int(b * H); good = np.zeros(H, bool); good[ia:ib] = True; src = S[ia:ib]                    # 原圖上清楚的那一段；半透明、被擋住的地方接著用同一段的花紋
+    i = np.nonzero(~good)[0]; S[i] = src[(i - ib) % len(src)] if ib > ia else S[i]
+    sg = 1 if k == 0 else -1; G = []; UVt = []; th = np.arange(na + 1) / na * 2 * np.pi
+    for q in range(n + 1):
+        nx = np.array([sg * N2[q, 0], N2[q, 1], 0]); w = np.array([sg * T2[q, 0], T2[q, 1], T[q, 2] / max(1e-6, np.linalg.norm(T[q, :2]))]); w /= np.linalg.norm(w); nx = nx - w * (nx @ w); nx /= np.linalg.norm(nx); bz = np.cross(w, nx)
+        G.append(np.array([sg * C[q, 0], C[q, 1], C[q, 2]]) + r * (np.outer(np.cos(th), nx) + np.outer(np.sin(th), bz))); UVt.append(np.stack([.5 + .5 * np.cos(th), np.full(na + 1, q / n)], 1))
+    P = np.concatenate(G); U = np.concatenate(UVt); F = []; m = na + 1
+    for q in range(n):
+        for j in range(na): a_, b_ = q * m + j, q * m + j + 1; F += [(a_, a_ + m, b_), (b_, a_ + m, b_ + m)]
+    F = np.array(F); a_ = P[F]; cr = np.cross(a_[:, 1] - a_[:, 0], a_[:, 2] - a_[:, 0]); cc = np.repeat(np.stack([sg * C[:-1, 0], C[:-1, 1], C[:-1, 2]], 1), 2 * na, 0)
+    if ((cr * (a_.mean(1) - cc)).sum(1) > 0).mean() < .5: F = F[:, ::-1]
+    # 外側的背棘
+    mid = np.array([np.sign(C[:, 0]) * 16, np.full(n + 1, 30.)]).T; EP, EF, EU = [], [], []; o = len(P)
+    for q in range(2, n, 5):
+        d = C[q, :2] - mid[q]; s_ = np.sign(d @ N2[q]) or 1
+        if abs(C[q, 0]) < 7: continue
+        nx = np.array([sg * N2[q, 0], N2[q, 1], 0]) * s_; w = np.array([sg * T2[q, 0], T2[q, 1], 0]); ct = np.array([sg * C[q, 0], C[q, 1], C[q, 2]]) + nx * r * .9; z = np.array([0, 0, 1.])
+        ct = ct - nx * .8; B = [ct + w * 2.5, ct + z * 2.0, ct - w * 2.5, ct - z * 2.0, ct + nx * 4.4 - w * 1.6]; EP += B; EU += [[.5 + .3 * s_, q / n]] * 4 + [[.5 - .1 * s_, q / n]]; B = np.array(B); fw = np.cross(B[1] - B[0], B[4] - B[0]) @ (B[[0, 1, 4]].mean(0) - B.mean(0)) > 0; EF += [(o + x, o + (x + 1) % 4, o + 4) if fw else (o + (x + 1) % 4, o + x, o + 4) for x in range(4)]; o += 5
+    return np.concatenate([P, np.array(EP)]), np.concatenate([F, np.array(EF)]), np.concatenate([U, np.array(EU)]), S
+
 def vnormals(P, F):
     q = np.unique(np.round(P * 50).astype(int), axis=0, return_inverse=True)[1].ravel(); F0 = F; F = q[F]; U = np.zeros((q.max() + 1, 3)); U[q] = P; P = U; a = P[F]; fn = np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]); N = np.zeros_like(P)
     for i in range(3): np.add.at(N, F[:, i], fn)
@@ -195,9 +231,11 @@ def build(gid):
     kphi = lambda k: phi(0 if k == 0 else 4 if k == 4 else sg * k)
     for q in CR[gid]:
         p = dict(q); o = p['o']; p['R'] = {}
-        if p.get('curve') is not None: p['P'], p['F'], p['tuv'] = tube(*p['curve']);
+        if o.get('strip'): p['P'], p['F'], p['tuv'], p['strip'] = strip_tube(V, u, *o['strip']); p['curve'] = p.get('curve') or ()
+        elif p.get('curve') is not None: p['P'], p['F'], p['tuv'] = tube(*p['curve']);
         if p['Fp'] is not None: p['R'][0] = region(V[0], u, p['Fp'], o)
         if p['Sp'] is not None: p['R'][2] = region(V[2], u, np.array(p['Sp'], float) * [-sg, 1], o)
+        for k, q_ in o.get('K', {}).items(): p['R'][k] = region(V[k], u, q_, {**o, 'x': 0} if not o.get('Kx') else o)
         for k in list(p['R']):
             if p['R'][k].sum() < 20: print('  ', gid, p['n'], 'F' if k == 0 else 'S', '範圍是空的'); del p['R'][k]
         parts.append(p)
@@ -218,6 +256,11 @@ def build(gid):
                 E = smf(rows_of(R, V[ot], u, np.clip(q, y0 + .2, y1 - .2)), 5, .35 * K); E = E * sgn; return np.sort(E, 1)
             p['zrow'] = zrow
         p['P'], p['F'] = puff(p, V, u)
+        if b == 2 and sg == 1: p['P'][:, 2] *= -1; p['F'] = p['F'][:, ::-1]       # 側面圖從另一邊看：前後對調
+        if p['o'].get('x') == 'g':          # 形狀照多邊形，貼圖範圍照原圖輪廓
+            p['o'] = {**p['o'], 'x': 0}
+            if p['Fp'] is not None: p['R'][0] = region(V[0], u, p['o'].get('Ft', p['Fp']), p['o'])
+            if p['Sp'] is not None: p['R'][2] = region(V[2], u, np.array(p['Sp'], float) * [-sg, 1], p['o'])
     for p in parts: p['N'] = vnormals(p['P'], p['F'])
     # -------- 五張圖的部位分布
     UU = lambda P, a: P[:, 0] * np.cos(a) - P[:, 2] * np.sin(a)
@@ -238,7 +281,7 @@ def build(gid):
     tiles = {}; info = {}
     for i, p in enumerate(parts):
         for k in range(5):
-            if p['o'].get('f') and k or p['o'].get('patch'): continue
+            if p['o'].get('f') and k or p['o'].get('patch') or p['o'].get('strip'): continue
             v = V[k]; a = kphi(k); mr = mesh_rows(p['P'], p['F'], a); y0, y1 = p['P'][:, 1].min(), p['P'][:, 1].max(); ym = (y0, y1); I = ID[k]
             if k in p['R'] and p.get('curve') is None:
                 R = p['R'][k]; ys = np.nonzero(R.any(1))[0]; ym = ((v['bot'] - ys.max()) / u, (v['bot'] - ys.min()) / u); tr = smf(rows_of(R, v, u, YY), 3, .8)
@@ -283,11 +326,16 @@ def build(gid):
             ix = ndi.distance_transform_edt(~o_, return_distances=False, return_indices=True); T2 = T[ix[0], ix[1]]
             dp = o_ & (ndi.distance_transform_edt(o_) > .9 * u)                                     # 離得遠的外圍：用更裡面的顏色補，不把輪廓線拉長
             if dp.sum() > .3 * o_.sum(): i2 = ndi.distance_transform_edt(~dp, return_distances=False, return_indices=True); far = ndi.distance_transform_edt(~o_) > .5 * u; T2[far] = T[i2[0], i2[1]][far]
-            if hid.sum() > 30:                              # 被擋住的大塊：補畫
+            cl = p['o'].get('clone', {}).get(k)
+            if cl is not None and hid.sum() > 30:
+                h_ = cv2.dilate(hid.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0; M_ = np.float32([[1, 0, -cl[0] * u], [0, 1, cl[1] * u]]); sh = cv2.warpAffine(T2, M_, (T2.shape[1], T2.shape[0]), borderMode=cv2.BORDER_REFLECT); w_ = cv2.GaussianBlur(h_.astype(np.float32), (0, 0), 3)[..., None]; T2 = (T2 * (1 - w_) + sh * w_).astype(np.uint8)
+            elif hid.sum() > 30:                              # 被擋住的大塊：補畫
                 h_ = cv2.dilate(hid.astype(np.uint8), np.ones((5, 5), np.uint8)); s_ = cv2.resize(T2, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA); hs = (cv2.resize(h_, (s_.shape[1], s_.shape[0]), interpolation=cv2.INTER_NEAREST) > 0).astype(np.uint8)
                 f_ = cv2.resize(cv2.inpaint(s_, hs, 4, cv2.INPAINT_TELEA), (T2.shape[1], T2.shape[0])); w_ = cv2.GaussianBlur(h_.astype(np.float32), (0, 0), 1.2)[..., None]; T2 = (T2 * (1 - w_) + f_ * w_).astype(np.uint8)
             tiles[i, k] = (T2, b0, a0); info[i, k] = dict(frac=frac, tr=tr, ym=ym, area=len(ys))
     for i, p in enumerate(parts):
+        if p['o'].get('strip'): tiles[i, 0] = (p['strip'], 0, 0); info[i, 0] = dict(frac=1)
+        if p['o'].get('wall'): k, x0, x1, y0, y1 = p['o']['wall']; v = V[k]; tiles[i, 9] = (v['im'][int(v['bot'] - y1 * u):int(v['bot'] - y0 * u), int(v['uc'] + x0 * u):int(v['uc'] + x1 * u)].copy(), 0, 0); info[i, 9] = dict(frac=1)
         if p['o'].get('patch'):
             k, x0, x1, y0, y1 = p['o']['patch'][:5]; v = V[k]; c_ = [int(v['uc'] + x0 * u), int(v['uc'] + x1 * u), int(v['bot'] - y1 * u), int(v['bot'] - y0 * u)]; tiles[i, 0] = (v['im'][c_[2]:c_[3], c_[0]:c_[1]].copy(), c_[0], c_[2]); info[i, 0] = dict(frac=1)
     pi = {p['n']: i for i, p in enumerate(parts)}
@@ -302,10 +350,11 @@ def build(gid):
         c = [(F(a, b), a, b) for a in (i, m) for b in range(5)]; return max(c)[1:]
     use = {}; need = set(); fr = lambda a, b: info.get((a, b), {}).get('frac', 0)
     for i, p in enumerate(parts):
-        o = p['o']; b = p['base']; p['mode'] = 'patch' if o.get('patch') else 'front' if o.get('f') else 'box' if o.get('e', 0) >= .5 and p.get('curve') is None else 'flat' if p['ext'] is not None and p['Sp'] is None and b == 0 and p.get('curve') is None else 'side' if p['ext'] is not None and b == 2 else 'view'
+        o = p['o']; b = p['base']; p['mode'] = 'patch' if o.get('patch') or o.get('strip') else 'front' if o.get('f') else 'box' if o.get('e', 0) >= .5 and not o.get('view') and p.get('curve') is None else 'flat' if p['ext'] is not None and p['Sp'] is None and b == 0 and p.get('curve') is None else 'side' if p['ext'] is not None and b == 2 else 'view'
         if p['mode'] == 'box':
             b0 = (i, b); bk = (i, 4) if b == 0 and fr(i, 4) > .25 else b0; sd = [(i, q) for q in ((2,) if b == 0 else (0, 4))]; m_ = pi[p['mate']]; sd = [q if fr(*q) > .3 and not o.get('nosd') else (m_, q[1]) if m_ != i and fr(m_, q[1]) > .3 else b0 for q in sd] * 2
-            p['sets'] = [(0, b0), (1, bk), (2, sd[0]), (3, sd[1]), (4, b0)]; need |= {q for _, q in p['sets']}; continue
+            if o.get('wall'): sd = [(i, 9)] * 2
+            p['sets'] = [(0, b0), (1, bk), (2, sd[0]), (3, sd[1]), (4, (i, 9) if o.get('wall') else b0)]; need |= {q for _, q in p['sets']}; continue
         if p['mode'] == 'patch': need.add((i, 0)); continue
         for d in DIRS:
             k = abs(d); near = d in (0, 4) or np.sign(d) == sg; j = i if near else pi[p['mate']]
@@ -348,6 +397,8 @@ def build(gid):
             uv = np.zeros((len(p['P']), 2)); mp = {}
             for g_, (j, k) in p['sets']:
                 m_ = p['vg'] == g_
+                if m_.any() and k == 9:                                  # 側牆：乾淨的一塊木紋、紙色，照實際大小鋪
+                    T = tiles[j, 9][0]; X, Y = ps[j, 9]; h_, w_ = T.shape[:2]; fd = lambda a, n_: np.abs((a * u * sc) % (2 * (n_ - 3)) - (n_ - 3)) + 1.5; P_ = p['P'][m_]; uv[m_] = np.stack([(X + fd(P_[:, 2] - P_[:, 2].min() + P_[:, 0] * .2, w_)) / W, (Y + fd(P_[:, 1], h_)) / H], 1); continue
                 if m_.any():
                     if (j, k) not in mp: mp[j, k] = uvmap(i, j, k, kphi(k), False, k == b and own)
                     uv[m_] = mp[j, k][m_]
@@ -376,10 +427,10 @@ def export(M, path, Hm):
         elif nm.startswith(('leg', 'arm', 'hang', 'claw')): c = P[P[:, 1] > P[:, 1].max() - 4].mean(0)
         elif nm.startswith(('head', 'ear')): c = P[P[:, 1] < P[:, 1].min() + 4].mean(0)
         else: c = P.mean(0)
-        piv[b] = c; bones.append(b); par[b] = q.get('par') or ('Root' if nm.startswith('leg') else 'Core'); t = [a for n, a in ANIM if nm.startswith(n)]; kind[b] = q['o'].get('anim', t[0] if t else None)
+        piv[b] = c; bones.append(b); par[b] = q.get('par') or ('Root' if nm.startswith('leg') and not OPT.get(M['gid'], {}).get('puppet') else 'Core'); t = [a for n, a in ANIM if nm.startswith(n)]; kind[b] = q['o'].get('anim', t[0] if t else None)
     off = np.array([0, -y0, 0]); ids = {}
     for i, b in enumerate(bones):
-        pr = par.get(b); t = piv[b] + off * (b != 'Root') - (piv[pr] + off * (pr != 'Root') if pr else 0); nm = b if not kind.get(b) else '%s__%s' % (b, kind[b]); ids[b] = g.node(name=nm, translation=[float(x) * k for x in t])
+        pr = par.get(b); t = piv[b] + off * (b != 'Root') - (piv[pr] + off * (pr != 'Root') if pr else 0); nm = (b[0].upper() + b[1:] if b != 'Core' else 'Hips') if OPT.get(M['gid'], {}).get('puppet') else b if not kind.get(b) else '%s__%s' % (b, kind[b]); ids[b] = g.node(name=nm, translation=[float(x) * k for x in t])
     for b in bones:
         ch = [ids[c] for c in bones if par.get(c) == b]
         if ch: g.j['nodes'][ids[b]]['children'] = ch

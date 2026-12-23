@@ -1608,9 +1608,17 @@ const Puppet = (() => {
    pose: function (t, e, a, s, o, n, i) {
     const PQ = Puppet._q || (Puppet._q = new THREE.Quaternion()),
      PE = Puppet._e || (Puppet._e = new THREE.Euler());
+    // 招式動作可寫成「動作#編號」：編號不同就從頭播（連續揮砍）。ap＝這個動作播了幾秒
+    const nf = n;
+    t.userData.actN !== nf && ((t.userData.actN = nf), (t.userData.actT = o));
+    const ap = Math.max(0, o - t.userData.actT);
+    let an = nf ? String(nf).split("#")[0] : null;
+    n = an;
     const r = t.userData,
      l = r.parts;
     if (!l) return;
+    // 沒有手肘骨頭的人物（簷簷、小曆）：用原本的攻擊／施法動作代替
+    l.fore || !n || (n = { wind: "guard", slash: "attack", slashup: "attack", thrust: "attack", loose: "attack", spin: "cast", write: "cast", bow: "cast", pray: "cast", sing: "cast", raise: "cast", offer: "cast" }[n] || n);
     const [c, d] = u[e || 0];
     let f = Math.atan2(c, d) - r.yaw;
     for (; f > Math.PI;) f -= 2 * Math.PI;
@@ -1679,6 +1687,8 @@ const Puppet = (() => {
     // 先骨架建模的人物：肩膀、手肘分開轉。[肩前後, 肩外張, 肘彎]；0＝左手、1＝右手。x 負＝往前舉
     if (r.glb && l.fore) {
      const wv = Math.sin(6 * o),
+      SW = 1 - Math.pow(1 - Math.min(1, ap / 0.16), 3),
+      PL = Math.min(1, ap / 0.38),
       P2 = {
        attack: [[0.35, 0.12, -0.9], [-1.55, 0.05, -0.25]],
        cast: [[-1.75, 0.22, -0.45 + 0.05 * wv], [-1.75, 0.22, -0.45 - 0.05 * wv]],
@@ -1686,16 +1696,34 @@ const Puppet = (() => {
        victory: [[-2.55, 0.3, -0.35 + 0.15 * wv], [-2.55, 0.3, -0.35 - 0.15 * wv]],
        guard: [[-0.7, -0.08, -1.45], [-0.85, -0.08, -1.45]],
        ko: [[-0.15, 0.35, -0.2], [-0.1, 0.45, -0.3]],
+       // ---- 招式動作（05b_skillfx.js）
+       wind: [[0.4, 0.3, -0.7], [-2.35, 0.75, -1.15]], // 蓄力：右手高舉到身後
+       slash: [[0.5, 0.25, -0.7], [-2.7 + 2.3 * SW, 0.45 - 0.6 * SW, -0.7 + 0.6 * SW]], // 由上往下劈
+       slashup: [[0.3, 0.3, -0.8], [-0.3 - 2.1 * SW, -0.3 + 0.9 * SW, -0.3]], // 由下往上撩
+       thrust: [[0.55, 0.15, -1.1], [-0.6 - 0.95 * SW, 0.05, -1.6 + 1.55 * SW]], // 往前刺
+       write: [[0.1, 0.15, -0.5], [-1.55 + 0.4 * Math.sin(17 * ap), 0.05 + 0.4 * Math.cos(13 * ap), -0.35]], // 在空中寫字
+       bow: [[-1.5, 0.12, 0], [-1.45, 0.25 + 0.55 * PL, -0.4 - 1.7 * PL]], // 拉弓
+       loose: [[-1.5, 0.12, 0], [-1.2, 1.0, -0.9]], // 放箭
+       spin: [[-1.35, 1.0, -0.1], [-1.35, 1.0, -0.1]], // 張手旋轉
+       pray: [[-1.15, -0.32, -1.35], [-1.15, -0.32, -1.35]], // 雙手合十
+       sing: [[-1.1 + 0.18 * wv, 0.75, -0.4], [-1.1 - 0.18 * wv, 0.75, -0.4]], // 張開雙手唱歌
+       raise: [[-2.75, 0.28, -0.15 + 0.08 * wv], [-2.75, 0.28, -0.15 - 0.08 * wv]], // 高舉雙手
+       offer: [[-1.25, -0.08, -0.45], [-1.25, -0.08, -0.45]], // 雙手遞出
       }[n];
+     // 身體跟著扭轉、前傾
+     const BD = { wind: [0.02, 0.55, 0], slash: [0.05 + 0.3 * SW, 0.5 - 0.95 * SW, 0.08], slashup: [0.12, -0.4 + 0.9 * SW, 0.04], thrust: [0.1 + 0.2 * SW, 0.45 - 0.8 * SW, 0.14 * SW], write: [0.06, 0.12 * Math.sin(9 * ap), 0], bow: [-0.04, -0.75, 0], loose: [0.08, -0.6, 0], pray: [0.16, 0, 0], sing: [-0.06, 0.1 * wv, 0], raise: [-0.1, 0, 0], offer: [0.14, 0, 0.04] }[n];
+     BD && l.body && ((l.body.rotation.x = BD[0]), (l.body.rotation.y = BD[1]), (l.body.position.z = BD[2]), l.head && ((l.head.rotation.y = -0.7 * BD[1]), (l.head.rotation.x = "pray" === n ? 0.3 : "sing" === n || "raise" === n ? -0.2 : 0)));
+     BD || !l.body || (l.body.rotation.y = 0);
+     ("slash" === n || "thrust" === n || "loose" === n || "wind" === n) && ((l.legs[0].rotation.x = -0.35), (l.legs[1].rotation.x = 0.35));
      l.arms.forEach((t, e) => {
       const q = P2 ? P2[e] : s ? [0.8 * t.rotation.x, 0.03, -0.28 - 0.18 * h * (e ? -1 : 1)] : [t.rotation.x, Math.abs(t.rotation.z) * 0.6, -0.06 - 0.03 * br];
-      const k = Math.min(1, 14 * (i || 0.016));
+      const k = Math.min(1, (/^(slash|slashup|thrust|loose)$/.test(n) ? 40 : 14) * (i || 0.016));
       t.userData.q = (t.userData.q || q).map((v, j) => v + (q[j] - v) * k);
       const c = t.userData.q;
       ((t.rotation.x = c[0]), (t.rotation.z = (e ? -1 : 1) * c[1]), (l.fore[e].rotation.x = c[2]));
       // 道具抵銷手臂的轉動 → 保持直立；攻擊時往前斜，像揮出去
       if (l.prop) {
-       const pr = l.prop[e], tl = "attack" === n && e ? 0.55 : "cast" === n ? 0.12 * wv : "ko" === n ? 0.9 : s ? 0.1 * h * (e ? 1 : -1) : 0;
+       const pr = l.prop[e], tl = ("attack" === n || "slash" === n || "slashup" === n) && e ? 0.75 : "cast" === n ? 0.12 * wv : "ko" === n ? 0.9 : s ? 0.1 * h * (e ? 1 : -1) : 0;
        t.userData.pt = (t.userData.pt || 0) + (tl - (t.userData.pt || 0)) * k;
        pr.quaternion.copy(t.quaternion).multiply(l.fore[e].quaternion).invert().multiply(PQ.setFromEuler(PE.set(t.userData.pt, 0, 0)));
       }

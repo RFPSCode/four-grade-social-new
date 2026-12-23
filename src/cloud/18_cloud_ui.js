@@ -308,7 +308,7 @@ const Cloud = (() => {
       })
      )));
     const s = f();
-    s && s.token ? h(s) : m();
+    return s && s.token ? h(s) : m();
    },
    modeLabel: function () {
     const t = r();

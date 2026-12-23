@@ -11,10 +11,13 @@ const STORY = (() => {
   });
  // 第一行補上場景與在場角色
  async function play(key, opt) {
-  "string" == typeof key && (await ASSET.story(key));
+  if ("string" == typeof key && !ASSET.storyReady(key)) {
+   Loader.hold("載入劇情分鏡", "正在下載圖片…");     // 由對話的第一句關閉
+   await ASSET.story(key);
+  }
   opt = opt || {};
   let src = Array.isArray(key) ? key : SL[key];
-  if (!src || !src.length) return;
+  if (!src || !src.length) return void Loader.release();
   const from = opt.from || 0;
   if (!Array.isArray(key) && (opt.from != null || opt.to != null)) src = src.slice(from, opt.to == null ? src.length : opt.to);
   const lines = clone(src);

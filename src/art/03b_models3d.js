@@ -552,19 +552,22 @@ const Models3D = (() => {
   }
 
   return {
-    preload: function (base) {
+    preload: function (base, prog) {
       if (loadPromise) return loadPromise;
       const b = base || "";
       const ids = Array.from(
         new Set([].concat(Object.values(CHAR_MAP), Object.values(MON_MAP), Object.values(BLDG_MAP)))
       );
+      let ok = 0;
+      const get = (id) =>
+        fetch(b + "assets/models/" + id + ".glb?v=__MODELVER__").then((r) => {
+          if (!r.ok) throw new Error(r.status);
+          return r.arrayBuffer();
+        });
       loadPromise = Promise.all(
         ids.map((id) =>
-          fetch(b + "assets/models/" + id + ".glb?v=__MODELVER__")
-            .then((r) => {
-              if (!r.ok) throw new Error(r.status);
-              return r.arrayBuffer();
-            })
+          get(id)
+            .catch(() => new Promise((r) => setTimeout(r, 1200)).then(() => get(id))) // 失敗再試一次
             .then((buf) => parseGLB(buf))
             .then((grp) => {
               CACHE[id] = grp;
@@ -572,6 +575,7 @@ const Models3D = (() => {
             .catch((e) => {
               console.warn("3D model skip:", id, e);
             })
+            .then(() => prog && prog(++ok, ids.length))
         )
       );
       return loadPromise;

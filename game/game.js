@@ -51,6 +51,132 @@ function toast(t, e) {
   s = document.createElement("div");
  ((s.innerHTML = t), a.appendChild(s), setTimeout(() => s.remove(), e || 2200));
 }
+// ===== 載入畫面（全遊戲共用一張）=====
+// open()/close() 成對使用，可以巢狀：最外層關閉時才真的消失，中間不會閃出後面的畫面。
+// 關閉前一定先等「後面要出現的畫面」準備好：圖片解碼、3D 貼圖、至少畫完兩格（settle）。
+// hold()：開著等劇情第一句準備好，由 release() 關閉。
+const Loader = (() => {
+ let el = document.getElementById("boot"),
+  n = el ? 1 : 0, // 網頁一打開就有一張（#boot），由 boot() 關閉
+  held = 0,
+  lo = 0,
+  hi = 1,
+  cur = 0.02,
+  gone = null,
+  dog = null,
+  last = Date.now(),
+  tex = !1;
+ const frames = (k) =>
+  new Promise((res) => {
+   const t = setTimeout(res, 600); // 分頁在背景時不會畫圖，避免卡住
+   const f = () => (k-- > 0 ? requestAnimationFrame(f) : (clearTimeout(t), res()));
+   f();
+  });
+ const limit = (p, ms) => Promise.race([p, sleep(ms)]);
+ if (window.THREE) {
+  const m = THREE.DefaultLoadingManager;
+  ((m.onStart = () => (tex = !0)), (m.onLoad = () => (tex = !1)));
+ }
+ const texDone = async () => {
+  for (let i = 0; i < 80 && tex; i++) await sleep(50);
+ };
+ // 等畫面上看得到的圖片都能顯示
+ async function settle() {
+  const l = [...document.querySelectorAll("#login.active img,#stage:not(.hidden) img,#dlg:not(.hidden) img,#panel.active img,#battle:not(.hidden) img")].filter((i) => i.getAttribute("src") && !i.src.startsWith("data:image/gif"));
+  await limit(Promise.all([...l.map((i) => (i.decode ? i.decode().catch(() => {}) : null)), texDone(), document.fonts && document.fonts.ready]), 5e3);
+  await frames(2);
+ }
+ function paint() {
+  if (!el) return;
+  const i = el.querySelector(".al-bar i");
+  i && (i.style.width = Math.round(100 * cur) + "%");
+ }
+ function watch() {
+  clearInterval(dog);
+  last = Date.now();
+  dog = setInterval(() => {
+   if (!el) return clearInterval(dog);
+   if (Date.now() - last < 25e3 || el.querySelector(".al-slow")) return;
+   const d = document.createElement("div");
+   d.className = "al-slow";
+   d.innerHTML = '<p class="muted">網路比較慢，還在下載，請再等一下。等太久的話可以重新整理。</p><button class="btn small">重新整理</button>';
+   d.querySelector("button").onclick = () => location.reload();
+   el.querySelector(".al-box").appendChild(d);
+  }, 2e3);
+ }
+ function set(f, title, sub) {
+  const v = lo + (hi - lo) * Math.max(0, Math.min(1, f || 0));
+  v > cur && ((cur = v), (last = Date.now()));
+  if (el) {
+   title && (el.querySelector("b").textContent = title);
+   sub && (el.querySelector(".muted").textContent = sub);
+   const s = el.querySelector(".al-slow");
+   s && Date.now() - last < 500 && s.remove();
+  }
+  paint();
+ }
+ function open(title, sub) {
+  n++;
+  if (!el) {
+   gone && (gone.remove(), (gone = null));
+   el = document.createElement("div");
+   el.className = "assetLoad now";
+   el.innerHTML = `<div class="al-box"><div class="al-spin">✦</div><b></b><div class="muted"></div><div class="al-bar"><i></i></div></div>`;
+   document.body.appendChild(el);
+   ((lo = 0), (hi = 1), (cur = 0.03));
+   set(0, title || "載入中", sub || "請稍等一下…");
+   watch();
+  } else 1 === n && set(0, title, sub);
+ }
+ async function close() {
+  if (n > 1) return void n--;
+  // 最外層：先確定後面的畫面都好了
+  await settle();
+  n = Math.max(0, n - 1);
+  if (n || !el) return;
+  ((cur = 1), paint(), clearInterval(dog));
+  const e = (gone = el);
+  el = null;
+  await sleep(140);
+  e.classList.add("out");
+  setTimeout(() => (e.remove(), gone === e && (gone = null)), 340);
+ }
+ el && watch();
+ return {
+  open,
+  close,
+  set,
+  settle,
+  // 這一段工作佔整條進度的哪一段
+  range: (a, b) => ((lo = a), (hi = b)),
+  get on() {
+   return !!el;
+  },
+  hold(title, sub) {
+   (held++, open(title, sub));
+   const k = held;
+   setTimeout(() => held >= k && release(), 15e3); // 保險：劇情沒有正常開始也不會一直擋住
+  },
+  release,
+  fail(msg) {
+   if (!el) open("載入失敗");
+   (clearInterval(dog), (el.querySelector("b").textContent = "載入失敗"), (el.querySelector(".muted").textContent = msg || "請檢查網路，再重新整理一次。"));
+   if (el.querySelector(".al-slow")) return;
+   const d = document.createElement("div");
+   d.className = "al-slow";
+   d.innerHTML = '<button class="btn small">重新整理</button>';
+   d.querySelector("button").onclick = () => location.reload();
+   el.querySelector(".al-box").appendChild(d);
+  },
+ };
+ async function release() {
+  if (!held) return;
+  const k = held;
+  held = 0;
+  for (let i = 0; i < k; i++) await close();
+ }
+})();
+window.Loader = Loader;
 async function fadeOut() {
  ($("#fade").classList.add("on"), await sleep(460));
 }
@@ -232,19 +358,8 @@ const Assets = (() => {
     );
    })(t).filter((t) => !((t) => (t.startsWith("music/") ? !!o[t] && o[t].done : !!a[t]))(t));
    if (!n.length) return;
-   let i = 0,
-    r = null;
-   const l = setTimeout(() => {
-    r = (function (t) {
-     const e = document.createElement("div");
-     return (
-      (e.className = "assetLoad"),
-      (e.innerHTML = `<div class="al-box"><div class="al-spin">✦</div><b>${t || "載入中"}</b><div class="muted">正在下載這裡需要的角色、怪物和音樂…</div><div class="al-bar"><i></i></div></div>`),
-      document.body.appendChild(e),
-      e
-     );
-    })(s);
-   }, 150);
+   let i = 0;
+   Loader.open(s, "正在下載這裡需要的角色、怪物和音樂…");
    (await Promise.all(
     n.map((t) =>
      (function (t) {
@@ -259,16 +374,11 @@ const Assets = (() => {
       }
       return p(t);
      })(t).then(() => {
-      (i++, r && (r.querySelector("i").style.width = Math.round((i / n.length) * 100) + "%"));
+      (i++, Loader.set(i / n.length));
      }),
     ),
    ),
-    clearTimeout(l),
-    r &&
-     ((r.querySelector("i").style.width = "100%"),
-     await new Promise((t) => setTimeout(t, 180)),
-     r.classList.add("out"),
-     setTimeout(() => r.remove(), 300)));
+    await Loader.close());
   }
   return {
    boot: async function () {
@@ -1207,18 +1317,14 @@ const ASSET = (() => {
   const m = k.match(/^c(\d)/);
   return m ? "story/chapter" + m[1] : null;
  };
- function overlay(title) {
-  const e = document.createElement("div");
-  e.className = "assetLoad";
-  e.innerHTML = `<div class="al-box"><div class="al-spin">✦</div><b>${title || "載入中"}</b><div class="muted">正在下載圖片…</div><div class="al-bar"><i></i></div></div>`;
-  document.body.appendChild(e);
-  return e;
- }
+ // 下載失敗先自動再試一次
+ const grab = (u, o) => fetch(u, o).then((r) => (r.ok ? r : Promise.reject(new Error(r.status)))).catch(() => sleep(900).then(() => fetch(u, o)));
+ const done = {};
  function load(pid, prog) {
   if (!man || !man.packs[pid]) return Promise.resolve();
   if (loading[pid]) return loading[pid];
   const pk = man.packs[pid];
-  return (loading[pid] = fetch(base + pk.f + "?v=" + man.v)
+  return (loading[pid] = grab(base + pk.f + "?v=" + man.v)
    .then(async (r) => {
     if (!r.ok || /text\/html/.test(r.headers.get("content-type") || "")) throw new Error(r.status);
     if (!prog || !r.body || !r.headers.get("content-length")) return r.arrayBuffer();
@@ -1240,19 +1346,18 @@ const ASSET = (() => {
     // 沒有素材包（例如只放了單張圖的網站）：改讀同名的單張 .webp
     console.warn("素材包無法下載，改讀單張圖", pid, e);
     for (const k of Object.keys(pk.n)) blob[k] = base + k + ".webp";
-   }));
+   })
+   .then(() => (done[pid] = 1)));
  }
  async function loadMany(pids, title) {
-  pids = pids.filter((p) => man && man.packs[p] && !blob[Object.keys(man.packs[p].n)[0]]);
+  pids = pids.filter((p) => man && man.packs[p] && !done[p]);
   if (!pids.length) return;
-  let el = null;
-  const t = setTimeout(() => (el = overlay(title)), 200),
-   frac = {},
+  Loader.open(title, "正在下載圖片…");
+  const frac = {},
    size = pids.reduce((a, p) => a + man.packs[p].z, 0),
-   upd = () => el && (el.querySelector("i").style.width = Math.round((100 * pids.reduce((a, p) => a + (frac[p] || 0) * man.packs[p].z, 0)) / size) + "%");
+   upd = () => Loader.set(pids.reduce((a, p) => a + (frac[p] || 0) * man.packs[p].z, 0) / size, title, "正在下載圖片…");
   await Promise.all(pids.map((p) => load(p, (f) => ((frac[p] = f), upd())).then(() => ((frac[p] = 1), upd()))));
-  clearTimeout(t);
-  el && ((el.querySelector("i").style.width = "100%"), el.classList.add("out"), setTimeout(() => el.remove(), 300));
+  await Loader.close();
  }
  const A = {
   get packed() {
@@ -1289,6 +1394,12 @@ const ASSET = (() => {
    const p = packOfStory(key);
    return p ? loadMany([p], "載入劇情分鏡") : Promise.resolve();
   },
+  storyReady: (key) => {
+   const p = packOfStory(key);
+   return !p || !man || !man.packs[p] || !!done[p];
+  },
+  // 某一張圖所在的素材包（通常早就下載好了，沒有的話補下載）
+  ensure: (path) => (man && where[path] && !done[where[path]] ? loadMany([where[path]], "載入劇情分鏡") : Promise.resolve()),
   // 背景先下載某一章的分鏡包
   prefetchChapter: (ch) => man && load(ch === 0 ? "story/prologue" : ch >= 6 ? "story/epilogue" : "story/chapter" + ch),
  };
@@ -3893,19 +4004,22 @@ const Models3D = (() => {
   }
 
   return {
-    preload: function (base) {
+    preload: function (base, prog) {
       if (loadPromise) return loadPromise;
       const b = base || "";
       const ids = Array.from(
         new Set([].concat(Object.values(CHAR_MAP), Object.values(MON_MAP), Object.values(BLDG_MAP)))
       );
+      let ok = 0;
+      const get = (id) =>
+        fetch(b + "assets/models/" + id + ".glb?v=3740355f").then((r) => {
+          if (!r.ok) throw new Error(r.status);
+          return r.arrayBuffer();
+        });
       loadPromise = Promise.all(
         ids.map((id) =>
-          fetch(b + "assets/models/" + id + ".glb?v=3740355f")
-            .then((r) => {
-              if (!r.ok) throw new Error(r.status);
-              return r.arrayBuffer();
-            })
+          get(id)
+            .catch(() => new Promise((r) => setTimeout(r, 1200)).then(() => get(id))) // 失敗再試一次
             .then((buf) => parseGLB(buf))
             .then((grp) => {
               CACHE[id] = grp;
@@ -3913,6 +4027,7 @@ const Models3D = (() => {
             .catch((e) => {
               console.warn("3D model skip:", id, e);
             })
+            .then(() => prog && prog(++ok, ids.length))
         )
       );
       return loadPromise;
@@ -17900,7 +18015,57 @@ const Dialog = (() => {
    return Math.min(8e3, 750 + 130 * n);
   }
   let d = !1;
+  // 這一句會用到的圖（分鏡、背景、人物、物品）：先下載、解碼好，畫面才不會先出現空框
+  const IMG = new Map();
+  function picsOf(line) {
+   if (!line) return [];
+   const [who, , o] = line,
+    f = o || {},
+    c = f.cine,
+    l = [];
+   c && "title" !== c.shot && "panel" !== c.shot && l.push(c.sb ? "sb/" + c.sb : "cine/" + c.sc);
+   if (c && !c.sb) {
+    const k = c.who && Director.cutKey(c.who);
+    (k && l.push("art/" + k), c.item && l.push("art/i_" + c.item));
+   }
+   "string" == typeof f.bg && f.bg.startsWith("manga:") && l.push("manga/p" + f.bg.split(":")[1].padStart(2, "0"));
+   const pk = who && "narr" !== who ? Director.cutKey(who) : null;
+   pk && l.push("art/" + pk);
+   return l.filter((k) => !(IMG.get(k) || {}).ok);
+  }
+  function fetchPic(k) {
+   let r = IMG.get(k);
+   if (r) return r.p;
+   r = { ok: !1 };
+   IMG.set(k, r);
+   IMG.size > 14 && IMG.delete(IMG.keys().next().value);
+   return (r.p = ASSET.ensure(k).then(() => {
+    const u = ASSET.url(k);
+    if (!u || u.startsWith("data:image/gif")) return void (r.ok = !0);
+    const i = (r.i = new Image());
+    i.src = u;
+    return (i.decode ? i.decode() : Promise.resolve()).catch(() => {}).then(() => (r.ok = !0));
+   }));
+  }
+  const need = (line) => {
+   const l = picsOf(line);
+   return l.length ? Promise.race([Promise.all(l.map(fetchPic)), sleep(6e3)]) : null;
+  };
   function f() {
+   if (d) return;
+   const w = need(e[a]),
+    go = () => {
+     g0();
+     Loader.release();     // 第一句的畫面排好了，載入畫面可以收掉
+     [1, 2].forEach((k) => need(e[a + k]));     // 後面兩句先準備
+    };
+   if (!w) return go();
+   const at = t;
+   ((d = !0), w.then(() => ((d = !1), at === t && go())));
+  }
+  function g0() {
+   // 圖都好了，對話框這時才出現
+   $("#dlg").classList.remove("hidden");
    const t = e[a][2] || {},
     s = t.bg && t.bg !== Stage.cur ? Trans.forBg(t.bg) : null;
    if (s && !G.fastText)
@@ -18070,7 +18235,8 @@ const Dialog = (() => {
    (n && clearTimeout(n), (o = Date.now() + 864e5), micReset(R, 0, k));
    if (Settings.zhuyin || k || G.fastText) T();
    else {
-    let t = 0;
+    let t = 1;
+    b.textContent = y.slice(0, 1);
     s = setInterval(() => {
      ((t += 1), (b.textContent = y.slice(0, t)), t % 2 && Music.sfx("tick"), t >= y.length && T());
     }, 21);
@@ -18109,7 +18275,7 @@ const Dialog = (() => {
     (ReadAloud.init(), $("#dlgMic") && ($("#dlgMic").onclick = micClick));
     (($("#dlgNext").onclick = h),
      ($("#dlgPrev").onclick = () => {
-      a > 0 && (a--, f());
+      a > 0 && !d && (a--, f());
      }),
 
      $("#dlgBox").addEventListener("click", (t) => {
@@ -18128,7 +18294,9 @@ const Dialog = (() => {
         (a = 0),
         (r = 0),
         (t = n),
-        $("#dlg").classList.remove("hidden"),
+        (d = !1),
+        ($("#dlgText").innerHTML = ""),
+        ($("#dlgName").innerHTML = ""),
         $("#app").classList.add("talking"),
         Engine.pause(),
         f());
@@ -19798,7 +19966,7 @@ const Battle = (() => {
        e().classList.remove("hidden"),
        $("#app").classList.add("battling"),
        Engine.renderer &&
-        (Battle3D.setup({ foes: o, boss: s.boss }), (Battle3D.onFrame = p), Transition.battleOut(!!s.boss)),
+        (Battle3D.setup({ foes: o, boss: s.boss }), (Battle3D.onFrame = p), Loader.settle().then(() => Transition.battleOut(!!s.boss))),
        Music.play(s.music || G.mapMusic(), s.boss ? "boss" : "battle"),
        c(),
        (async function () {
@@ -20047,10 +20215,13 @@ const STORY = (() => {
   });
  // 第一行補上場景與在場角色
  async function play(key, opt) {
-  "string" == typeof key && (await ASSET.story(key));
+  if ("string" == typeof key && !ASSET.storyReady(key)) {
+   Loader.hold("載入劇情分鏡", "正在下載圖片…");     // 由對話的第一句關閉
+   await ASSET.story(key);
+  }
   opt = opt || {};
   let src = Array.isArray(key) ? key : SL[key];
-  if (!src || !src.length) return;
+  if (!src || !src.length) return void Loader.release();
   const from = opt.from || 0;
   if (!Array.isArray(key) && (opt.from != null || opt.to != null)) src = src.slice(from, opt.to == null ? src.length : opt.to);
   const lines = clone(src);
@@ -20986,7 +21157,7 @@ const Cloud = (() => {
       })
      )));
     const s = f();
-    s && s.token ? h(s) : m();
+    return s && s.token ? h(s) : m();
    },
    modeLabel: function () {
     const t = r();
@@ -21744,7 +21915,9 @@ const G = {
     (G.state.y = a),
     Engine.load(t, e, a),
     G.setHint(""),
-    await sleep(120),
+    // 等新地圖的貼圖和第一個畫面都好了，過場才打開
+    await sleep(60),
+    await Loader.settle(),
     await Trans.uncover(o),
     G.updateHud());
    n && n.save && (await G.save(!0));
@@ -21896,6 +22069,7 @@ const G = {
    (Engine.pause(),
     await Trans.cover("burst"),
     Stage.show("black"),
+    Loader.release(),
     Music.play("hope", "explore"),
     Trans.uncover("burst", 900),
     ($("#stageCast").innerHTML =
@@ -22664,7 +22838,10 @@ const G = {
     repaired = !0;
    }
    t && ((t.name = HERO_NAME), (t.look = HERO_LOOK()));
-   t && ASSET.packed && (ASSET.prefetchChapter(t.ch || 0), ASSET.prefetchChapter((t.ch || 0) + 1));
+   // 先蓋上載入畫面，等地圖和這一章的分鏡圖都好了、（有劇情的話）第一句也排好了才打開
+   Loader.hold(e ? "翻開序章" : "載入 " + ((MAPS[(t || {}).map] || {}).name || ""), "正在布置場景…");
+   await Promise.all([t && ASSET.story("c" + (t.ch || 0) === "c0" ? "pro" : (t.ch || 0) >= 6 ? "epi" : "c" + t.ch), sleep(60)]);
+   t && ASSET.packed && ASSET.prefetchChapter((t.ch || 0) + 1);
    ((G.state = t),
     (G.live = !0),
     $("#login").classList.remove("active"),
@@ -22677,7 +22854,9 @@ const G = {
     Engine.start());
    if (e) await G.busy(() => STORY.prologue());
    else {
+    Engine.findEnt((n) => "trigger" === n.kind && n.x === t.x && n.y === t.y) || (await Loader.release());
     const ran = await G.runSpawnTrigger(t.x, t.y);
+    Loader.release();
     (ran || repaired) && (await G.save(!0));
     ran || (Engine.resume(), toast("歡迎回來，" + (t.name || "") + "！"));
    }
@@ -22712,14 +22891,15 @@ const G = {
     (G.state = a),
     (G.live = !0),
     G.healAll(),
+    Loader.open("載入 " + ((MAPS[a.map] || {}).name || ""), "正在布置場景…"),
     Panel.close(),
     $("#login").classList.remove("active"),
     $("#hud").classList.remove("hidden"),
     Music.init(),
-    Assets.prepare("map:" + a.map, "載入 " + ((MAPS[a.map] || {}).name || "")).then(() => {
-     (Engine.load(a.map, a.x, a.y),
-      Engine.start(),
-      G.updateHud(),
+    Assets.prepare("map:" + a.map, "載入 " + ((MAPS[a.map] || {}).name || "")).then(async () => {
+     await sleep(40);
+     (Engine.load(a.map, a.x, a.y), Engine.start(), await Loader.close());
+     (G.updateHud(),
       Engine.resume(),
       e.silent || toast("已跳到 " + CH_NAMES[t]),
       0 !== t || e.noStory || G.busy(() => STORY.prologue()));
@@ -22755,7 +22935,7 @@ function titleScreen() {
      toast("存檔壞掉了，請開新遊戲");
     }
    });
- } else Cloud.loginScreen(t, e);
+ } else return Cloud.loginScreen(t, e);
 }
 function confirmNew() {
  return new Promise((t) => {
@@ -22772,10 +22952,24 @@ function confirmNew() {
 }
 async function boot() {
  if (window.__ygBooted) return;
- ((window.__ygBooted = !0),
-  null != window.YG_ASSET_BASE && (await Assets.boot(), await Assets.prepare("map:plaza", "載入標題畫面")),
-  window.YG_PACKED && (await ASSET.boot(window.YG_PACKED_BASE || "")),
-  window.Models3D && (await Models3D.preload(window.YG_PACKED_BASE || "")),
+ window.__ygBooted = !0;
+ try {
+  await bootAll();
+ } catch (t) {
+  (console.error(t), Loader.fail());
+ }
+}
+// 全部載入完、標題選單也排好了，才把載入畫面收掉
+async function bootAll() {
+ null != window.YG_ASSET_BASE && (await Assets.boot(), await Assets.prepare("map:plaza", "載入標題畫面"));
+ Loader.range(0.02, 0.15);
+ window.YG_PACKED && (await ASSET.boot(window.YG_PACKED_BASE || ""));
+ Loader.range(0.15, 0.94);
+ window.Models3D && (await Models3D.preload(window.YG_PACKED_BASE || "", (a, b) => Loader.set(a / b, "載入 3D 人物與怪物", `${a}／${b}`)));
+ Loader.range(0.94, 0.99);
+ Loader.set(1, "布置場景", "快好了…");
+ await sleep(30);
+ (
   QB.setBank(window.YG_BANK || []),
   PaperUI.init(),
   Engine.init(),
@@ -22792,11 +22986,15 @@ async function boot() {
   ($("#hudGhost").onclick = () => G.openMenu("notes")),
   setInterval(() => {
    G.live && (G.state.playMs += 3e4);
-  }, 3e4),
-  titleScreen());
+  }, 3e4));
+ // 連線版會先問伺服器有哪些班級：最多等 8 秒，選單才不會是空的
+ const ready = Promise.resolve(titleScreen()).catch((t) => console.warn(t));
+ $("#login").classList.add("active");
+ await Promise.race([ready, sleep(8e3)]);
  const t = () => {
   G.live && Music.init();
  };
+ await Loader.close();
  (["touchend", "click"].forEach((e) => document.addEventListener(e, t, { capture: !0, passive: !0 })),
   document.addEventListener("visibilitychange", () => {
    "visible" === document.visibilityState && t();
@@ -22886,7 +23084,10 @@ const TeacherTest = (() => {
         (G.state.x = s[0]),
         (G.state.y = s[1]),
         await Assets.prepare("map:" + t, "載入 " + a.name),
+        Loader.open("載入 " + a.name, "正在布置場景…"),
+        await sleep(40),
         Engine.load(t, s[0], s[1]),
+        await Loader.close(),
         Engine.resume());
       })(e, a)
     : a &&
@@ -23427,7 +23628,7 @@ const TeacherTest = (() => {
     document.body.appendChild(a));
    const s = () => {
     const t = $("#loginCard");
-    if (!t || $("#ttTitle")) return;
+    if (!t || !t.children.length || $("#ttTitle")) return;     // 選單還沒排好就先不加
     const e = document.createElement("div");
     ((e.className = "row"),
      (e.style.justifyContent = "center"),
@@ -23444,7 +23645,9 @@ const TeacherTest = (() => {
    const o = window.titleScreen;
    "function" == typeof o &&
     (window.titleScreen = function () {
-     (o(), s());
+     const r = o();
+     s();
+     return r;
     });
    const n = document.createElement("button");
    ((n.id = "ttWin"),

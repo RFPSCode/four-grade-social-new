@@ -48,6 +48,132 @@ function toast(t, e) {
   s = document.createElement("div");
  ((s.innerHTML = t), a.appendChild(s), setTimeout(() => s.remove(), e || 2200));
 }
+// ===== 載入畫面（全遊戲共用一張）=====
+// open()/close() 成對使用，可以巢狀：最外層關閉時才真的消失，中間不會閃出後面的畫面。
+// 關閉前一定先等「後面要出現的畫面」準備好：圖片解碼、3D 貼圖、至少畫完兩格（settle）。
+// hold()：開著等劇情第一句準備好，由 release() 關閉。
+const Loader = (() => {
+ let el = document.getElementById("boot"),
+  n = el ? 1 : 0, // 網頁一打開就有一張（#boot），由 boot() 關閉
+  held = 0,
+  lo = 0,
+  hi = 1,
+  cur = 0.02,
+  gone = null,
+  dog = null,
+  last = Date.now(),
+  tex = !1;
+ const frames = (k) =>
+  new Promise((res) => {
+   const t = setTimeout(res, 600); // 分頁在背景時不會畫圖，避免卡住
+   const f = () => (k-- > 0 ? requestAnimationFrame(f) : (clearTimeout(t), res()));
+   f();
+  });
+ const limit = (p, ms) => Promise.race([p, sleep(ms)]);
+ if (window.THREE) {
+  const m = THREE.DefaultLoadingManager;
+  ((m.onStart = () => (tex = !0)), (m.onLoad = () => (tex = !1)));
+ }
+ const texDone = async () => {
+  for (let i = 0; i < 80 && tex; i++) await sleep(50);
+ };
+ // 等畫面上看得到的圖片都能顯示
+ async function settle() {
+  const l = [...document.querySelectorAll("#login.active img,#stage:not(.hidden) img,#dlg:not(.hidden) img,#panel.active img,#battle:not(.hidden) img")].filter((i) => i.getAttribute("src") && !i.src.startsWith("data:image/gif"));
+  await limit(Promise.all([...l.map((i) => (i.decode ? i.decode().catch(() => {}) : null)), texDone(), document.fonts && document.fonts.ready]), 5e3);
+  await frames(2);
+ }
+ function paint() {
+  if (!el) return;
+  const i = el.querySelector(".al-bar i");
+  i && (i.style.width = Math.round(100 * cur) + "%");
+ }
+ function watch() {
+  clearInterval(dog);
+  last = Date.now();
+  dog = setInterval(() => {
+   if (!el) return clearInterval(dog);
+   if (Date.now() - last < 25e3 || el.querySelector(".al-slow")) return;
+   const d = document.createElement("div");
+   d.className = "al-slow";
+   d.innerHTML = '<p class="muted">網路比較慢，還在下載，請再等一下。等太久的話可以重新整理。</p><button class="btn small">重新整理</button>';
+   d.querySelector("button").onclick = () => location.reload();
+   el.querySelector(".al-box").appendChild(d);
+  }, 2e3);
+ }
+ function set(f, title, sub) {
+  const v = lo + (hi - lo) * Math.max(0, Math.min(1, f || 0));
+  v > cur && ((cur = v), (last = Date.now()));
+  if (el) {
+   title && (el.querySelector("b").textContent = title);
+   sub && (el.querySelector(".muted").textContent = sub);
+   const s = el.querySelector(".al-slow");
+   s && Date.now() - last < 500 && s.remove();
+  }
+  paint();
+ }
+ function open(title, sub) {
+  n++;
+  if (!el) {
+   gone && (gone.remove(), (gone = null));
+   el = document.createElement("div");
+   el.className = "assetLoad now";
+   el.innerHTML = `<div class="al-box"><div class="al-spin">✦</div><b></b><div class="muted"></div><div class="al-bar"><i></i></div></div>`;
+   document.body.appendChild(el);
+   ((lo = 0), (hi = 1), (cur = 0.03));
+   set(0, title || "載入中", sub || "請稍等一下…");
+   watch();
+  } else 1 === n && set(0, title, sub);
+ }
+ async function close() {
+  if (n > 1) return void n--;
+  // 最外層：先確定後面的畫面都好了
+  await settle();
+  n = Math.max(0, n - 1);
+  if (n || !el) return;
+  ((cur = 1), paint(), clearInterval(dog));
+  const e = (gone = el);
+  el = null;
+  await sleep(140);
+  e.classList.add("out");
+  setTimeout(() => (e.remove(), gone === e && (gone = null)), 340);
+ }
+ el && watch();
+ return {
+  open,
+  close,
+  set,
+  settle,
+  // 這一段工作佔整條進度的哪一段
+  range: (a, b) => ((lo = a), (hi = b)),
+  get on() {
+   return !!el;
+  },
+  hold(title, sub) {
+   (held++, open(title, sub));
+   const k = held;
+   setTimeout(() => held >= k && release(), 15e3); // 保險：劇情沒有正常開始也不會一直擋住
+  },
+  release,
+  fail(msg) {
+   if (!el) open("載入失敗");
+   (clearInterval(dog), (el.querySelector("b").textContent = "載入失敗"), (el.querySelector(".muted").textContent = msg || "請檢查網路，再重新整理一次。"));
+   if (el.querySelector(".al-slow")) return;
+   const d = document.createElement("div");
+   d.className = "al-slow";
+   d.innerHTML = '<button class="btn small">重新整理</button>';
+   d.querySelector("button").onclick = () => location.reload();
+   el.querySelector(".al-box").appendChild(d);
+  },
+ };
+ async function release() {
+  if (!held) return;
+  const k = held;
+  held = 0;
+  for (let i = 0; i < k; i++) await close();
+ }
+})();
+window.Loader = Loader;
 async function fadeOut() {
  ($("#fade").classList.add("on"), await sleep(460));
 }
@@ -229,19 +355,8 @@ const Assets = (() => {
     );
    })(t).filter((t) => !((t) => (t.startsWith("music/") ? !!o[t] && o[t].done : !!a[t]))(t));
    if (!n.length) return;
-   let i = 0,
-    r = null;
-   const l = setTimeout(() => {
-    r = (function (t) {
-     const e = document.createElement("div");
-     return (
-      (e.className = "assetLoad"),
-      (e.innerHTML = `<div class="al-box"><div class="al-spin">✦</div><b>${t || "載入中"}</b><div class="muted">正在下載這裡需要的角色、怪物和音樂…</div><div class="al-bar"><i></i></div></div>`),
-      document.body.appendChild(e),
-      e
-     );
-    })(s);
-   }, 150);
+   let i = 0;
+   Loader.open(s, "正在下載這裡需要的角色、怪物和音樂…");
    (await Promise.all(
     n.map((t) =>
      (function (t) {
@@ -256,16 +371,11 @@ const Assets = (() => {
       }
       return p(t);
      })(t).then(() => {
-      (i++, r && (r.querySelector("i").style.width = Math.round((i / n.length) * 100) + "%"));
+      (i++, Loader.set(i / n.length));
      }),
     ),
    ),
-    clearTimeout(l),
-    r &&
-     ((r.querySelector("i").style.width = "100%"),
-     await new Promise((t) => setTimeout(t, 180)),
-     r.classList.add("out"),
-     setTimeout(() => r.remove(), 300)));
+    await Loader.close());
   }
   return {
    boot: async function () {
@@ -1204,18 +1314,14 @@ const ASSET = (() => {
   const m = k.match(/^c(\d)/);
   return m ? "story/chapter" + m[1] : null;
  };
- function overlay(title) {
-  const e = document.createElement("div");
-  e.className = "assetLoad";
-  e.innerHTML = `<div class="al-box"><div class="al-spin">✦</div><b>${title || "載入中"}</b><div class="muted">正在下載圖片…</div><div class="al-bar"><i></i></div></div>`;
-  document.body.appendChild(e);
-  return e;
- }
+ // 下載失敗先自動再試一次
+ const grab = (u, o) => fetch(u, o).then((r) => (r.ok ? r : Promise.reject(new Error(r.status)))).catch(() => sleep(900).then(() => fetch(u, o)));
+ const done = {};
  function load(pid, prog) {
   if (!man || !man.packs[pid]) return Promise.resolve();
   if (loading[pid]) return loading[pid];
   const pk = man.packs[pid];
-  return (loading[pid] = fetch(base + pk.f + "?v=" + man.v)
+  return (loading[pid] = grab(base + pk.f + "?v=" + man.v)
    .then(async (r) => {
     if (!r.ok || /text\/html/.test(r.headers.get("content-type") || "")) throw new Error(r.status);
     if (!prog || !r.body || !r.headers.get("content-length")) return r.arrayBuffer();
@@ -1237,19 +1343,18 @@ const ASSET = (() => {
     // 沒有素材包（例如只放了單張圖的網站）：改讀同名的單張 .webp
     console.warn("素材包無法下載，改讀單張圖", pid, e);
     for (const k of Object.keys(pk.n)) blob[k] = base + k + ".webp";
-   }));
+   })
+   .then(() => (done[pid] = 1)));
  }
  async function loadMany(pids, title) {
-  pids = pids.filter((p) => man && man.packs[p] && !blob[Object.keys(man.packs[p].n)[0]]);
+  pids = pids.filter((p) => man && man.packs[p] && !done[p]);
   if (!pids.length) return;
-  let el = null;
-  const t = setTimeout(() => (el = overlay(title)), 200),
-   frac = {},
+  Loader.open(title, "正在下載圖片…");
+  const frac = {},
    size = pids.reduce((a, p) => a + man.packs[p].z, 0),
-   upd = () => el && (el.querySelector("i").style.width = Math.round((100 * pids.reduce((a, p) => a + (frac[p] || 0) * man.packs[p].z, 0)) / size) + "%");
+   upd = () => Loader.set(pids.reduce((a, p) => a + (frac[p] || 0) * man.packs[p].z, 0) / size, title, "正在下載圖片…");
   await Promise.all(pids.map((p) => load(p, (f) => ((frac[p] = f), upd())).then(() => ((frac[p] = 1), upd()))));
-  clearTimeout(t);
-  el && ((el.querySelector("i").style.width = "100%"), el.classList.add("out"), setTimeout(() => el.remove(), 300));
+  await Loader.close();
  }
  const A = {
   get packed() {
@@ -1286,6 +1391,12 @@ const ASSET = (() => {
    const p = packOfStory(key);
    return p ? loadMany([p], "載入劇情分鏡") : Promise.resolve();
   },
+  storyReady: (key) => {
+   const p = packOfStory(key);
+   return !p || !man || !man.packs[p] || !!done[p];
+  },
+  // 某一張圖所在的素材包（通常早就下載好了，沒有的話補下載）
+  ensure: (path) => (man && where[path] && !done[where[path]] ? loadMany([where[path]], "載入劇情分鏡") : Promise.resolve()),
   // 背景先下載某一章的分鏡包
   prefetchChapter: (ch) => man && load(ch === 0 ? "story/prologue" : ch >= 6 ? "story/epilogue" : "story/chapter" + ch),
  };

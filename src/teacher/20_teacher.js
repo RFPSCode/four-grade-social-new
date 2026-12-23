@@ -76,7 +76,10 @@ const TeacherTest = (() => {
         (G.state.x = s[0]),
         (G.state.y = s[1]),
         await Assets.prepare("map:" + t, "載入 " + a.name),
+        Loader.open("載入 " + a.name, "正在布置場景…"),
+        await sleep(40),
         Engine.load(t, s[0], s[1]),
+        await Loader.close(),
         Engine.resume());
       })(e, a)
     : a &&
@@ -617,7 +620,7 @@ const TeacherTest = (() => {
     document.body.appendChild(a));
    const s = () => {
     const t = $("#loginCard");
-    if (!t || $("#ttTitle")) return;
+    if (!t || !t.children.length || $("#ttTitle")) return;     // 選單還沒排好就先不加
     const e = document.createElement("div");
     ((e.className = "row"),
      (e.style.justifyContent = "center"),
@@ -634,7 +637,9 @@ const TeacherTest = (() => {
    const o = window.titleScreen;
    "function" == typeof o &&
     (window.titleScreen = function () {
-     (o(), s());
+     const r = o();
+     s();
+     return r;
     });
    const n = document.createElement("button");
    ((n.id = "ttWin"),

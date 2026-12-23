@@ -1061,7 +1061,7 @@ const Battle = (() => {
        e().classList.remove("hidden"),
        $("#app").classList.add("battling"),
        Engine.renderer &&
-        (Battle3D.setup({ foes: o, boss: s.boss }), (Battle3D.onFrame = p), Transition.battleOut(!!s.boss)),
+        (Battle3D.setup({ foes: o, boss: s.boss }), (Battle3D.onFrame = p), Loader.settle().then(() => Transition.battleOut(!!s.boss))),
        Music.play(s.music || G.mapMusic(), s.boss ? "boss" : "battle"),
        c(),
        (async function () {

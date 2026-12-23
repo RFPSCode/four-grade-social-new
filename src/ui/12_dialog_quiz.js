@@ -576,7 +576,57 @@ const Dialog = (() => {
    return Math.min(8e3, 750 + 130 * n);
   }
   let d = !1;
+  // 這一句會用到的圖（分鏡、背景、人物、物品）：先下載、解碼好，畫面才不會先出現空框
+  const IMG = new Map();
+  function picsOf(line) {
+   if (!line) return [];
+   const [who, , o] = line,
+    f = o || {},
+    c = f.cine,
+    l = [];
+   c && "title" !== c.shot && "panel" !== c.shot && l.push(c.sb ? "sb/" + c.sb : "cine/" + c.sc);
+   if (c && !c.sb) {
+    const k = c.who && Director.cutKey(c.who);
+    (k && l.push("art/" + k), c.item && l.push("art/i_" + c.item));
+   }
+   "string" == typeof f.bg && f.bg.startsWith("manga:") && l.push("manga/p" + f.bg.split(":")[1].padStart(2, "0"));
+   const pk = who && "narr" !== who ? Director.cutKey(who) : null;
+   pk && l.push("art/" + pk);
+   return l.filter((k) => !(IMG.get(k) || {}).ok);
+  }
+  function fetchPic(k) {
+   let r = IMG.get(k);
+   if (r) return r.p;
+   r = { ok: !1 };
+   IMG.set(k, r);
+   IMG.size > 14 && IMG.delete(IMG.keys().next().value);
+   return (r.p = ASSET.ensure(k).then(() => {
+    const u = ASSET.url(k);
+    if (!u || u.startsWith("data:image/gif")) return void (r.ok = !0);
+    const i = (r.i = new Image());
+    i.src = u;
+    return (i.decode ? i.decode() : Promise.resolve()).catch(() => {}).then(() => (r.ok = !0));
+   }));
+  }
+  const need = (line) => {
+   const l = picsOf(line);
+   return l.length ? Promise.race([Promise.all(l.map(fetchPic)), sleep(6e3)]) : null;
+  };
   function f() {
+   if (d) return;
+   const w = need(e[a]),
+    go = () => {
+     g0();
+     Loader.release();     // 第一句的畫面排好了，載入畫面可以收掉
+     [1, 2].forEach((k) => need(e[a + k]));     // 後面兩句先準備
+    };
+   if (!w) return go();
+   const at = t;
+   ((d = !0), w.then(() => ((d = !1), at === t && go())));
+  }
+  function g0() {
+   // 圖都好了，對話框這時才出現
+   $("#dlg").classList.remove("hidden");
    const t = e[a][2] || {},
     s = t.bg && t.bg !== Stage.cur ? Trans.forBg(t.bg) : null;
    if (s && !G.fastText)
@@ -746,7 +796,8 @@ const Dialog = (() => {
    (n && clearTimeout(n), (o = Date.now() + 864e5), micReset(R, 0, k));
    if (Settings.zhuyin || k || G.fastText) T();
    else {
-    let t = 0;
+    let t = 1;
+    b.textContent = y.slice(0, 1);
     s = setInterval(() => {
      ((t += 1), (b.textContent = y.slice(0, t)), t % 2 && Music.sfx("tick"), t >= y.length && T());
     }, 21);
@@ -785,7 +836,7 @@ const Dialog = (() => {
     (ReadAloud.init(), $("#dlgMic") && ($("#dlgMic").onclick = micClick));
     (($("#dlgNext").onclick = h),
      ($("#dlgPrev").onclick = () => {
-      a > 0 && (a--, f());
+      a > 0 && !d && (a--, f());
      }),
 
      $("#dlgBox").addEventListener("click", (t) => {
@@ -804,7 +855,9 @@ const Dialog = (() => {
         (a = 0),
         (r = 0),
         (t = n),
-        $("#dlg").classList.remove("hidden"),
+        (d = !1),
+        ($("#dlgText").innerHTML = ""),
+        ($("#dlgName").innerHTML = ""),
         $("#app").classList.add("talking"),
         Engine.pause(),
         f());

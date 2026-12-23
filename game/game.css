@@ -1095,3 +1095,12 @@ body.qon #ttWin::before{content:"⏹";font-size:15px;line-height:34px;display:bl
 .elitem .amon{filter:drop-shadow(0 0 4px #e8a020)}
 .fsp.sil .amon,.fsp.sil .bigsp{filter:brightness(0) opacity(.35)}
 .fuse.evo.ready{outline:3px solid #e8a020}
+
+/* ===== 載入畫面：網頁一打開就有，全部準備好才收掉 ===== */
+#boot,.assetLoad.now{animation:none}
+.assetLoad{z-index:400!important}
+.assetLoad.out{opacity:0;pointer-events:none}
+.assetLoad .al-bar i{transition:width .25s ease-out}
+.al-slow{margin-top:16px;position:relative;z-index:2}
+.assetLoad::before{animation:alRing 40s linear infinite!important}
+@keyframes alRing{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(360deg)}}

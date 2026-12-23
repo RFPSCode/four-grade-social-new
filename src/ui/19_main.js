@@ -488,7 +488,9 @@ const G = {
     (G.state.y = a),
     Engine.load(t, e, a),
     G.setHint(""),
-    await sleep(120),
+    // 等新地圖的貼圖和第一個畫面都好了，過場才打開
+    await sleep(60),
+    await Loader.settle(),
     await Trans.uncover(o),
     G.updateHud());
    n && n.save && (await G.save(!0));
@@ -640,6 +642,7 @@ const G = {
    (Engine.pause(),
     await Trans.cover("burst"),
     Stage.show("black"),
+    Loader.release(),
     Music.play("hope", "explore"),
     Trans.uncover("burst", 900),
     ($("#stageCast").innerHTML =
@@ -1408,7 +1411,10 @@ const G = {
     repaired = !0;
    }
    t && ((t.name = HERO_NAME), (t.look = HERO_LOOK()));
-   t && ASSET.packed && (ASSET.prefetchChapter(t.ch || 0), ASSET.prefetchChapter((t.ch || 0) + 1));
+   // 先蓋上載入畫面，等地圖和這一章的分鏡圖都好了、（有劇情的話）第一句也排好了才打開
+   Loader.hold(e ? "翻開序章" : "載入 " + ((MAPS[(t || {}).map] || {}).name || ""), "正在布置場景…");
+   await Promise.all([t && ASSET.story("c" + (t.ch || 0) === "c0" ? "pro" : (t.ch || 0) >= 6 ? "epi" : "c" + t.ch), sleep(60)]);
+   t && ASSET.packed && ASSET.prefetchChapter((t.ch || 0) + 1);
    ((G.state = t),
     (G.live = !0),
     $("#login").classList.remove("active"),
@@ -1421,7 +1427,9 @@ const G = {
     Engine.start());
    if (e) await G.busy(() => STORY.prologue());
    else {
+    Engine.findEnt((n) => "trigger" === n.kind && n.x === t.x && n.y === t.y) || (await Loader.release());
     const ran = await G.runSpawnTrigger(t.x, t.y);
+    Loader.release();
     (ran || repaired) && (await G.save(!0));
     ran || (Engine.resume(), toast("歡迎回來，" + (t.name || "") + "！"));
    }
@@ -1456,14 +1464,15 @@ const G = {
     (G.state = a),
     (G.live = !0),
     G.healAll(),
+    Loader.open("載入 " + ((MAPS[a.map] || {}).name || ""), "正在布置場景…"),
     Panel.close(),
     $("#login").classList.remove("active"),
     $("#hud").classList.remove("hidden"),
     Music.init(),
-    Assets.prepare("map:" + a.map, "載入 " + ((MAPS[a.map] || {}).name || "")).then(() => {
-     (Engine.load(a.map, a.x, a.y),
-      Engine.start(),
-      G.updateHud(),
+    Assets.prepare("map:" + a.map, "載入 " + ((MAPS[a.map] || {}).name || "")).then(async () => {
+     await sleep(40);
+     (Engine.load(a.map, a.x, a.y), Engine.start(), await Loader.close());
+     (G.updateHud(),
       Engine.resume(),
       e.silent || toast("已跳到 " + CH_NAMES[t]),
       0 !== t || e.noStory || G.busy(() => STORY.prologue()));
@@ -1499,7 +1508,7 @@ function titleScreen() {
      toast("存檔壞掉了，請開新遊戲");
     }
    });
- } else Cloud.loginScreen(t, e);
+ } else return Cloud.loginScreen(t, e);
 }
 function confirmNew() {
  return new Promise((t) => {
@@ -1516,10 +1525,24 @@ function confirmNew() {
 }
 async function boot() {
  if (window.__ygBooted) return;
- ((window.__ygBooted = !0),
-  null != window.YG_ASSET_BASE && (await Assets.boot(), await Assets.prepare("map:plaza", "載入標題畫面")),
-  window.YG_PACKED && (await ASSET.boot(window.YG_PACKED_BASE || "")),
-  window.Models3D && (await Models3D.preload(window.YG_PACKED_BASE || "")),
+ window.__ygBooted = !0;
+ try {
+  await bootAll();
+ } catch (t) {
+  (console.error(t), Loader.fail());
+ }
+}
+// 全部載入完、標題選單也排好了，才把載入畫面收掉
+async function bootAll() {
+ null != window.YG_ASSET_BASE && (await Assets.boot(), await Assets.prepare("map:plaza", "載入標題畫面"));
+ Loader.range(0.02, 0.15);
+ window.YG_PACKED && (await ASSET.boot(window.YG_PACKED_BASE || ""));
+ Loader.range(0.15, 0.94);
+ window.Models3D && (await Models3D.preload(window.YG_PACKED_BASE || "", (a, b) => Loader.set(a / b, "載入 3D 人物與怪物", `${a}／${b}`)));
+ Loader.range(0.94, 0.99);
+ Loader.set(1, "布置場景", "快好了…");
+ await sleep(30);
+ (
   QB.setBank(window.YG_BANK || []),
   PaperUI.init(),
   Engine.init(),
@@ -1536,11 +1559,15 @@ async function boot() {
   ($("#hudGhost").onclick = () => G.openMenu("notes")),
   setInterval(() => {
    G.live && (G.state.playMs += 3e4);
-  }, 3e4),
-  titleScreen());
+  }, 3e4));
+ // 連線版會先問伺服器有哪些班級：最多等 8 秒，選單才不會是空的
+ const ready = Promise.resolve(titleScreen()).catch((t) => console.warn(t));
+ $("#login").classList.add("active");
+ await Promise.race([ready, sleep(8e3)]);
  const t = () => {
   G.live && Music.init();
  };
+ await Loader.close();
  (["touchend", "click"].forEach((e) => document.addEventListener(e, t, { capture: !0, passive: !0 })),
   document.addEventListener("visibilitychange", () => {
    "visible" === document.visibilityState && t();

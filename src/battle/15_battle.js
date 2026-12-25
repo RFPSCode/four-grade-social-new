@@ -396,7 +396,10 @@ const Battle = (() => {
   function O(e, a, s, o) {
    const i = G.stats(e),
     r = a.md;
-   let l = i.atk * s * (t.buff.atk > 0 ? 1.3 : 1) - 0.5 * r.def * (r.fuel && a.fuel > 0 ? 1.5 : 1);
+   let l = i.atk * s * (t.buff.atk > 0 ? 1.3 : 1);
+   const df = r.def * (r.fuel && a.fuel > 0 ? 1.5 : 1);
+   // 首領的防禦按比例減傷：打得越用力越有效，但再弱的攻擊也不會變成 1 點；其他怪物照舊用減的
+   l = r.boss ? ((l * l) / (l + df)) * (1 + BOSS_TOUGH.retry * (t.morale || 0)) : l - 0.5 * df;
    l = Math.max(1, l) * (0.9 + 0.2 * Math.random());
    let c = "normal";
    ((r.weak || []).includes(o)
@@ -423,15 +426,22 @@ const Battle = (() => {
   async function q(e, s, o, n, i) {
    const r = t.foes[e],
     l = "miss" !== o && "resist" !== o && s > 0 && Math.random() < (!0 === n ? 0.2 : !1 === n ? 0.04 : 0.1);
-   (l && (s = Math.round(1.6 * s)),
-    (r.hp = Math.max(0, r.hp - s)),
+   l && (s = Math.round(1.6 * s));
+   if (r.md.boss && s > 0) {
+    const line = Math.ceil(r.max * B);
+    // 還沒狂暴化：最多打到狂暴線為止，剩下的留給狂暴戰
+    if (!r.rage) s = Math.min(s, Math.max(0, r.hp - line));
+    // 狂暴化之後：每一擊有上限，不會一下子就倒
+    else s = Math.min(s, Math.ceil(r.max * (BOSS_TOUGH.rageCap[r.id] || 0.07) * (l ? 1.25 : 1)));
+   }
+   ((r.hp = Math.max(0, r.hp - s)),
     Music.sfx(l || "weak" === o ? "weak" : "resist" === o || "miss" === o ? "null" : "hit"),
     l && Music.sfx("crit"),
     Engine.renderer && Battle3D.foeHit(e, l ? "crit" : o, i || "phys"));
    const d = 1.15 * (1 + Math.min(0.3, (s / r.max) * 1.2)) * (l ? 1.75 : "weak" === o ? 1.25 : 1);
    (k(
     e,
-    "miss" === o ? "MISS" : "−" + s,
+    "miss" === o ? "MISS" : s > 0 ? "−" + s : "擋住了",
     (l ? "crithit " : "weak" === o ? "weakhit " : "resist" === o || "miss" === o ? "null " : "") +
      (!0 === n ? "good" : !1 === n ? "bad" : ""),
     "miss" === o ? 1.1 : d,
@@ -440,7 +450,7 @@ const Battle = (() => {
     (G.state.dex[r.id] = G.state.dex[r.id] || "seen"),
     c(),
     r.md.boss && BOSS_PHASE[r.id] && !t.phased && r.hp > 0 && r.hp <= r.max / 2 && ((t.phased = !0), (t.phaseCue = r)),
-    r.md.boss && !r.rage && !t.rageCue && r.hp > 0 && r.hp <= r.max * B && (t.rageCue = r),
+    r.md.boss && !r.rage && !t.rageCue && r.hp > 0 && r.hp <= Math.ceil(r.max * B) && (t.rageCue = r),
     r.hp <= 0 && ((r.dead = !0), await a(250), Engine.renderer && (await Battle3D.foeDie(e)), c()),
     await a(420));
   }
@@ -700,8 +710,10 @@ const Battle = (() => {
    }
    return "normal";
   }
+  // 輸給同一個首領幾次了（再挑戰時會變得比較有勝算）
+  const bossMorale = (id) => Math.min(BOSS_TOUGH.retryMax, (G.state.flags || {})["lose_" + id] || 0);
   const D = 2,
-   B = 0.3,
+   B = BOSS_TOUGH.rageAt,
    z = (t) => (t.md.boss ? 1.3 * (t.rage ? 1.3 : 1) : 1);
   async function A() {
    const s = t && t.rageCue;
@@ -710,8 +722,8 @@ const Battle = (() => {
     t.over ||
     ((t.rageCue = null),
     (s.rage = !0),
-    (s.md.cd = 1),
-    (s.cd = Math.min(null == s.cd ? 1 : s.cd, 1)),
+    (s.md.cd = BOSS_TOUGH.rageCd[s.id] || 1),
+    (s.cd = Math.min(null == s.cd ? s.md.cd : s.cd, s.md.cd)),
     y(!0),
     e().classList.add("rage"),
     Music.sfx("charge"),
@@ -720,7 +732,7 @@ const Battle = (() => {
     c(),
     Engine.renderer && Battle3D.enrage ? await Battle3D.enrage(s.i) : await a(900),
     Music.sfx("crit"),
-    b(`💢 ${s.md.name}：冷卻縮短（每次行動後就出手）、行動次數增加、攻擊力上升！快用弱點一口氣打倒牠！`),
+    b(`💢 ${s.md.name}：動作變快、攻擊力上升，全身還有護甲，一擊打不倒！先補體力，再用弱點連續攻擊！`),
     await a(G.fastText ? 40 : 1800),
     y(!1),
     c());
@@ -764,7 +776,7 @@ const Battle = (() => {
   }
   async function Q(e, o) {
    if (e.md.fuel && e.fuel > 0 && Math.random() < 0.5) {
-    const t = Math.round(0.04 * e.max * e.fuel);
+    const t = Math.round(0.04 * e.max * e.fuel * (e.rage ? BOSS_TOUGH.rageHeal : 1));
     return (
      (e.hp = Math.min(e.max, e.hp + t)),
      c(),
@@ -964,7 +976,9 @@ const Battle = (() => {
    if (!t || t.over) return;
    t.over = !0;
    const s = t.opt,
+    bs = t.foes.find((e) => e.md.boss),
     o = [...new Set(t.wrong)].slice(-4);
+   if (bs && G.state.flags) "win" === a ? delete G.state.flags["lose_" + bs.id] : "lose" === a && (G.state.flags["lose_" + bs.id] = (G.state.flags["lose_" + bs.id] || 0) + 1);
    if ("win" === a) {
     (Engine.renderer && Battle3D.victory(), Music.fanfare());
     let a = 0,
@@ -995,7 +1009,7 @@ const Battle = (() => {
    } else
     "lose" === a &&
      (Music.sfx("lose"),
-     (e().innerHTML = `<div class="b-result"><div class="win result"><h2>全員倒下了……</h2><p>沒關係，可以馬上重新挑戰。${s.boss ? "<br>提示：" + esc((BOSS_INFO[t.foes[0].id] ? BOSS_INFO[t.foes[0].id].trait + " 去商店準備：" + BOSS_INFO[t.foes[0].id].atk.label + "；" + BOSS_INFO[t.foes[0].id].def.label + "。" : "") || s.tip || "先找出首領的弱點，用對的觀念攻擊。") : ""}</p><div class="row"><span class="sp"></span><button class="mi" id="bDone">重新振作 ▶</button></div></div></div>`),
+     (e().innerHTML = `<div class="b-result"><div class="win result"><h2>全員倒下了……</h2><p>沒關係，可以馬上重新挑戰。${bs ? "再挑戰時全隊會更有把握：威力提升、受到的傷害減少。" : ""}${s.boss ? "<br>提示：" + esc((BOSS_INFO[t.foes[0].id] ? BOSS_INFO[t.foes[0].id].trait + " 去商店準備：" + BOSS_INFO[t.foes[0].id].atk.label + "；" + BOSS_INFO[t.foes[0].id].def.label + "。" : "") || s.tip || "先找出首領的弱點，用對的觀念攻擊。") : ""}</p><div class="row"><span class="sp"></span><button class="mi" id="bDone">重新振作 ▶</button></div></div></div>`),
      await new Promise((t) => {
       (($("#bDone").onclick = t), G.fastText && setTimeout(t, 50));
      }),
@@ -1022,6 +1036,10 @@ const Battle = (() => {
    start: async function (s) {
     const o = s.foes.map((t, e) => {
      const a = Object.assign({}, rankedMonster(t, (s.ranks || [])[e]));
+     if (a.boss) {
+      a.def = Math.round(a.def * BOSS_TOUGH.def);
+      a.atk = Math.round(a.atk * (BOSS_TOUGH.atk[t] || 1) * (1 - BOSS_TOUGH.retry * bossMorale(t)));
+     }
      return { id: t, md: a, i: e, hp: a.hp, max: a.hp, dead: !1, fuel: a.fuel || 0, smoke: a.smoke || 0 };
     });
     {
@@ -1040,6 +1058,7 @@ const Battle = (() => {
       turn: 0,
       over: !1,
       streak: 0,
+      morale: o[0] && o[0].md.boss ? bossMorale(o[0].id) : 0,
       lightTurns: 0,
       elecTurns: 0,
       clearTurns: 0,
@@ -1067,6 +1086,7 @@ const Battle = (() => {
        (async function () {
         const e = [...new Set(t.foes.map((t) => t.md.name))].join("、");
         (b((t.opt.boss ? "👑 " : "") + e + " 出現了！"), await a(900));
+        t && t.morale && (b(`💪 不服輸的心：上次的經驗讓大家更有把握！我方威力＋${Math.round(100 * BOSS_TOUGH.retry * t.morale)}%，首領攻擊－${Math.round(100 * BOSS_TOUGH.retry * t.morale)}%。`), await a(1800));
        })().then(x));
      })
     );

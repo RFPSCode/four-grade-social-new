@@ -146,6 +146,9 @@ const Battle = (() => {
       }
       if (t.phaseCue) {
        const e = t.phaseCue;
+       // 先狂暴化，再進入關鍵推理
+       await A();
+       if (!t || t.over) return;
        if (((t.phaseCue = null), await V(e), v())) return;
       }
       if ((await A(), !t || t.over)) return;
@@ -423,11 +426,11 @@ const Battle = (() => {
      t.smoke > 0 &&
      (t.smoke--, c(), b(`${t.md.smokeName || "黑煙"}散去了一層！`), await a(1e3)));
   }
-  async function q(e, s, o, n, i) {
+  async function q(e, s, o, n, i, free) {
    const r = t.foes[e],
     l = "miss" !== o && "resist" !== o && s > 0 && Math.random() < (!0 === n ? 0.2 : !1 === n ? 0.04 : 0.1);
    l && (s = Math.round(1.6 * s));
-   if (r.md.boss && s > 0) {
+   if (r.md.boss && s > 0 && !free) {
     const line = Math.ceil(r.max * B);
     // 還沒狂暴化：最多打到狂暴線為止，剩下的留給狂暴戰
     if (!r.rage) s = Math.min(s, Math.max(0, r.hp - line));
@@ -449,7 +452,7 @@ const Battle = (() => {
     l ? (k(e, "會心一擊！", "tagpop crittag"), b("💥 會心一擊！傷害大增！")) : "weak" === o && k(e, "WEAK!", "tagpop"),
     (G.state.dex[r.id] = G.state.dex[r.id] || "seen"),
     c(),
-    r.md.boss && BOSS_PHASE[r.id] && !t.phased && r.hp > 0 && r.hp <= r.max / 2 && ((t.phased = !0), (t.phaseCue = r)),
+    r.md.boss && BOSS_PHASE[r.id] && !t.phased && r.hp > 0 && r.hp <= Math.ceil(r.max / 2) && ((t.phased = !0), (t.phaseCue = r)),
     r.md.boss && !r.rage && !t.rageCue && r.hp > 0 && r.hp <= Math.ceil(r.max * B) && (t.rageCue = r),
     r.hp <= 0 && ((r.dead = !0), await a(250), Engine.renderer && (await Battle3D.foeDie(e)), c()),
     await a(420));
@@ -964,7 +967,7 @@ const Battle = (() => {
         ["narr", s.good, { shot: "impact", panels: [[e.id]], sfxText: "破解！", hitSfx: "weak" }],
        ]),
        Stage.hide(),
-       await q(e.i, Math.round(0.15 * e.max), "weak", !0),
+       await q(e.i, Math.min(e.hp - 1, Math.round(0.15 * e.max)), "weak", !0, void 0, !0),
        b("弱點完全暴露了！牠的抵抗消失了！"))
      : ((e.md.atk = Math.round(1.15 * e.md.atk)),
        b(e.md.name + " 暴怒了！攻擊力上升……記住剛才的解析，用對的方法對付牠！"),

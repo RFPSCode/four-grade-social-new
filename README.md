@@ -53,6 +53,7 @@
 ```bash
 python3 tools/build.py          # 改了 src/ 之後：重新產生 game/ 與入口頁
 python3 tools/build.py --min    # 上線前：壓縮程式（需要 Node.js）
+python3 tools/build.py --release "版本名稱"   # 每次推送更新前：更新登入畫面上的版本名稱與修正日期
 python3 tools/pack.py unpack    # 要改圖：把素材包拆成 content/ 底下的單張 .webp
 python3 tools/pack.py pack      # 改好圖：重新打包到 assets/，並更新 manifest.json
 python3 -m http.server 8000     # 本機測試：瀏覽器打開 http://localhost:8000

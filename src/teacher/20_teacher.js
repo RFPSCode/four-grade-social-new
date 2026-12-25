@@ -406,7 +406,7 @@ const TeacherTest = (() => {
    return (
     d.replace("隊伍狀態", "隊伍狀態（最低）") +
     `<p class="muted">會自動使用怪物出現那一章的隊伍；若要用更強的隊伍，可以選較後面的章節或調高等級。</p><div class="tt-bar"><b>小怪強度</b>${RANKS.map((t, e) => `<button class="btn small ${e === i ? "" : "ghostbtn"}" data-rank="${e}">${t.pre || "普通"}${"★".repeat(e)}</button>`).join("")}</div>` +
-    a("首領", e.boss, "boss", "直接進入首領戰（含半血「關鍵推理」）。要看首領前的劇情，請到「劇情」分頁。") +
+    a("首領", e.boss, "boss", "直接進入首領戰（含體力剩七成的「關鍵推理」）。要看首領前的劇情，請到「劇情」分頁。") +
     a("迷思怪（只能交涉）", e.myth, "myth") +
     a("精英", e.elite, "elite") +
     a("小怪", e.mob, "mob")

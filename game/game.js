@@ -10865,10 +10865,12 @@ function spiritOf(id) {
 // 首領的耐打程度（全部首領共用，想調難度改這裡）
 const BOSS_TOUGH = {
  def: 4, // 防禦力倍率：原本的 4 倍（＋300%）
- rageAt: 0.5, // 體力剩 50% 時狂暴化（接著進入「關鍵推理」）；狂暴化之前，體力不會被打到低於這條線
- rageCap: { statue: 0.1, giant: 0.08, beast: 0.08, shadow: 0.09, ji: 0.08 }, // 狂暴時，一次攻擊最多扣掉最大體力的幾成（隊伍人越多越低；會心一擊另外 ×1.25）
+ thinkAt: 0.7, // 體力剩 70% 時進入「關鍵推理」；推理之前，體力不會被打到低於這條線
+ thinkHit: 0.1, // 推理答對：扣掉最大體力的 10%。答錯：立刻狂暴化
+ rageAt: 0.5, // 體力剩 50% 時狂暴化；狂暴化之前，體力不會被打到低於這條線
+ rageCap: { statue: 0.12, giant: 0.1, beast: 0.1, shadow: 0.12, ji: 0.11 }, // 狂暴時，一次攻擊最多扣掉最大體力的幾成（隊伍人越多越低；會心一擊另外 ×1.25）
  rageHeal: 0.5, // 狂暴時，回復體力的效果減半
- atk: { statue: 0.62, giant: 0.85, beast: 0.9, shadow: 1.15 }, // 戰鬥變長了，依模擬結果微調首領的攻擊力（沒寫＝1）
+ atk: { statue: 0.58, giant: 0.85, beast: 0.78, shadow: 1.15, ji: 0.9 }, // 戰鬥變長了，依模擬結果微調首領的攻擊力（沒寫＝1）
  rageCd: { statue: 2, giant: 2 }, // 狂暴時隔幾次行動就搶先出手（沒寫＝1，每次行動後都出手）
  retry: 0.1, // 輸給同一個首領後再挑戰：每輸一次，我方威力＋10%、首領攻擊－10%
  retryMax: 4, // 最多累積 4 次；打贏就歸零
@@ -19124,7 +19126,7 @@ const Battle = (() => {
    const w = G.wornBy((x) => x.el === el)[0];
    return w
     ? `（${G.memberName(w[0])}的${ITEMS[w[1]].name}帶「${ELEM[el]}」屬性，用「攻擊」就能清掉${r(e.md)}）`
-    : `（用「${ELEM[el]}」屬性的攻擊或技能清掉${r(e.md)}；也可以撐到牠剩一半體力，答對「關鍵推理」）`;
+    : `（用「${ELEM[el]}」屬性的攻擊或技能清掉${r(e.md)}；也可以撐到牠剩七成體力，答對「關鍵推理」）`;
   }
   function c() {
    if (!t) return;
@@ -19253,9 +19255,6 @@ const Battle = (() => {
       }
       if (t.phaseCue) {
        const e = t.phaseCue;
-       // 先狂暴化，再進入關鍵推理
-       await A();
-       if (!t || t.over) return;
        if (((t.phaseCue = null), await V(e), v())) return;
       }
       if ((await A(), !t || t.over)) return;
@@ -19535,11 +19534,11 @@ const Battle = (() => {
   }
   async function q(e, s, o, n, i, free) {
    const r = t.foes[e],
-    l = "miss" !== o && "resist" !== o && s > 0 && Math.random() < (!0 === n ? 0.2 : !1 === n ? 0.04 : 0.1);
+    l = "miss" !== o && "resist" !== o && s > 0 && !free && Math.random() < (!0 === n ? 0.2 : !1 === n ? 0.04 : 0.1);
    l && (s = Math.round(1.6 * s));
    if (r.md.boss && s > 0 && !free) {
-    const line = Math.ceil(r.max * B);
-    // 還沒狂暴化：最多打到狂暴線為止，剩下的留給狂暴戰
+    // 還沒關鍵推理：最多打到 70%；推理過、還沒狂暴化：最多打到 50%
+    const line = Math.ceil(r.max * (BOSS_PHASE[r.id] && !t.phased ? BOSS_TOUGH.thinkAt : B));
     if (!r.rage) s = Math.min(s, Math.max(0, r.hp - line));
     // 狂暴化之後：每一擊有上限，不會一下子就倒
     else s = Math.min(s, Math.ceil(r.max * (BOSS_TOUGH.rageCap[r.id] || 0.07) * (l ? 1.25 : 1)));
@@ -19559,7 +19558,7 @@ const Battle = (() => {
     l ? (k(e, "會心一擊！", "tagpop crittag"), b("💥 會心一擊！傷害大增！")) : "weak" === o && k(e, "WEAK!", "tagpop"),
     (G.state.dex[r.id] = G.state.dex[r.id] || "seen"),
     c(),
-    r.md.boss && BOSS_PHASE[r.id] && !t.phased && r.hp > 0 && r.hp <= Math.ceil(r.max / 2) && ((t.phased = !0), (t.phaseCue = r)),
+    r.md.boss && BOSS_PHASE[r.id] && !t.phased && r.hp > 0 && r.hp <= Math.ceil(r.max * BOSS_TOUGH.thinkAt) && ((t.phased = !0), (t.phaseCue = r)),
     r.md.boss && !r.rage && !t.rageCue && r.hp > 0 && r.hp <= Math.ceil(r.max * B) && (t.rageCue = r),
     r.hp <= 0 && ((r.dead = !0), await a(250), Engine.renderer && (await Battle3D.foeDie(e)), c()),
     await a(420));
@@ -20074,11 +20073,11 @@ const Battle = (() => {
         ["narr", s.good, { shot: "impact", panels: [[e.id]], sfxText: "破解！", hitSfx: "weak" }],
        ]),
        Stage.hide(),
-       await q(e.i, Math.min(e.hp - 1, Math.round(0.15 * e.max)), "weak", !0, void 0, !0),
+       await q(e.i, Math.min(e.hp - 1, Math.round(BOSS_TOUGH.thinkHit * e.max)), "weak", !0, void 0, !0),
        b("弱點完全暴露了！牠的抵抗消失了！"))
-     : ((e.md.atk = Math.round(1.15 * e.md.atk)),
-       b(e.md.name + " 暴怒了！攻擊力上升……記住剛才的解析，用對的方法對付牠！"),
-       await a(1200)),
+     : (b("推理錯了……" + e.md.name + " 被激怒了！記住剛才的解析，用對的方法對付牠！"),
+       await a(1200),
+       t && !t.over && !e.rage && ((t.rageCue = e), await A())),
     Music.play(t.opt.music || G.mapMusic(), "boss"),
     c());
   }
@@ -20771,7 +20770,7 @@ const STORY = (() => {
   async boss1() {
    await G.truthGate("3-1");
    await play("c1_pre", { cast: castNow([["statue"]]), music: "tense" });
-   if ("win" !== (await bossFight("statue", { tip: "它只怕「信仰」「真相」屬性。半血時，想一想大家在祈求什麼。" }))) return !1;
+   if ("win" !== (await bossFight("statue", { tip: "它只怕「信仰」「真相」屬性。體力剩七成時會進入關鍵推理，想一想大家在祈求什麼。" }))) return !1;
    set("done_boss1");
    await play("c1_win", { cast: castNow(), music: "hope" });
    for (const k of ["atayal", "paiwan", "tsou"]) set("dex_" + k);
@@ -23677,7 +23676,7 @@ const TeacherTest = (() => {
    return (
     d.replace("隊伍狀態", "隊伍狀態（最低）") +
     `<p class="muted">會自動使用怪物出現那一章的隊伍；若要用更強的隊伍，可以選較後面的章節或調高等級。</p><div class="tt-bar"><b>小怪強度</b>${RANKS.map((t, e) => `<button class="btn small ${e === i ? "" : "ghostbtn"}" data-rank="${e}">${t.pre || "普通"}${"★".repeat(e)}</button>`).join("")}</div>` +
-    a("首領", e.boss, "boss", "直接進入首領戰（含半血「關鍵推理」）。要看首領前的劇情，請到「劇情」分頁。") +
+    a("首領", e.boss, "boss", "直接進入首領戰（含體力剩七成的「關鍵推理」）。要看首領前的劇情，請到「劇情」分頁。") +
     a("迷思怪（只能交涉）", e.myth, "myth") +
     a("精英", e.elite, "elite") +
     a("小怪", e.mob, "mob")

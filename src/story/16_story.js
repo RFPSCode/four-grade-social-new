@@ -342,7 +342,7 @@ const STORY = (() => {
   async boss1() {
    await G.truthGate("3-1");
    await play("c1_pre", { cast: castNow([["statue"]]), music: "tense" });
-   if ("win" !== (await bossFight("statue", { tip: "它只怕「信仰」「真相」屬性。半血時，想一想大家在祈求什麼。" }))) return !1;
+   if ("win" !== (await bossFight("statue", { tip: "它只怕「信仰」「真相」屬性。體力剩七成時會進入關鍵推理，想一想大家在祈求什麼。" }))) return !1;
    set("done_boss1");
    await play("c1_win", { cast: castNow(), music: "hope" });
    for (const k of ["atayal", "paiwan", "tsou"]) set("dex_" + k);

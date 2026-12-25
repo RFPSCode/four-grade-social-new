@@ -13,8 +13,9 @@
 用法：
   python3 tools/build.py          一般組建
   python3 tools/build.py --min    壓縮程式（上線用，需要 Node.js：npx terser）
+  python3 tools/build.py --release "版本名稱"   推送更新前用：版本號 +1、日期填今天，顯示在登入畫面
 """
-import glob, hashlib, os, re, subprocess, sys, tempfile
+import datetime, glob, hashlib, json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'src')
@@ -49,10 +50,21 @@ write(os.path.join(GAME, 'game.css'), read(os.path.join(SRC, 'shell', 'style.css
 write(os.path.join(GAME, 'lib', 'three.min.js'), read(os.path.join(SRC, 'shell', 'three.min.js')))
 write(os.path.join(GAME, 'data', 'bank.js'), read(os.path.join(SRC, 'data', 'bank.js')))
 
+# 版本名稱與修正日期：寫在 version.json，顯示在登入畫面最下面。
+# 每次要推送更新前：python3 tools/build.py --release "這次改了什麼"（版本號自動 +0.01，日期自動填今天）
+VP = os.path.join(ROOT, 'version.json')
+info = json.load(open(VP, encoding='utf8'))
+if '--release' in sys.argv:
+    a, b = info['no'].split('.')
+    tw = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    info = {'no': f'{a}.{int(b) + 1}', 'name': sys.argv[sys.argv.index('--release') + 1], 'date': tw.strftime('%Y/%m/%d')}
+    write(VP, json.dumps(info, ensure_ascii=False, indent=1) + '\n')
+
 # 2) 入口頁：同一份程式，用不同旗標開啟不同版本
 ver = hashlib.sha1((code + read(os.path.join(SRC, 'shell', 'style.css'))).encode()).hexdigest()[:8]
 head = read(os.path.join(SRC, 'shell', 'head.html')).strip()
 body = read(os.path.join(SRC, 'shell', 'body.html')).replace('</body>', '').replace('</html>', '').strip()
+body = body.replace('__APPVER__', f"{info['no']}「{info['name']}」　{info['date']} 修正")
 if '<body' not in body:
     body = '<body>\n' + body
 

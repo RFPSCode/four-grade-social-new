@@ -1133,3 +1133,6 @@ body.qon #ttWin::before{content:"⏹";font-size:15px;line-height:34px;display:bl
  .sb-split .n2.i1{top:51.5%!important;bottom:2%!important}
  .sb-split .sb-face .aport,.sb-split .sb-face .amon{padding:3% 3% 0}
 }
+/* 登入畫面最下面的版本名稱與修正日期 */
+#login.active{flex-direction:column}
+#appVer{flex:none;margin-top:10px;padding:2px 12px;font-size:12px;line-height:1.6;letter-spacing:.04em;color:#fff3d6;background:#2a180c99;border-radius:99px;text-align:center;pointer-events:none}

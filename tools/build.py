@@ -5,7 +5,7 @@
   game/game.js          所有程式（依檔名前面的編號排序串接）
   game/game.css         畫面樣式
   game/lib/three.min.js 3D 函式庫
-  game/data/bank.js     題庫（1058 題）
+  game/data/bank.js     題庫（1178 題）
   index.html            學生版入口（有填 config.js 的後端網址＝連線版；沒填＝單機版）
   teacher.html          教師測試台（單機，所有章節地點一覽）
   act1.html             第一幕測試版（單機）
@@ -61,7 +61,8 @@ if '--release' in sys.argv:
     write(VP, json.dumps(info, ensure_ascii=False, indent=1) + '\n')
 
 # 2) 入口頁：同一份程式，用不同旗標開啟不同版本
-ver = hashlib.sha1((code + read(os.path.join(SRC, 'shell', 'style.css'))).encode()).hexdigest()[:8]
+# 題庫也算進去：只改題庫時網址也會變，瀏覽器才不會用到舊題庫
+ver = hashlib.sha1((code + read(os.path.join(SRC, 'shell', 'style.css')) + read(os.path.join(SRC, 'data', 'bank.js'))).encode()).hexdigest()[:8]
 head = read(os.path.join(SRC, 'shell', 'head.html')).strip()
 body = read(os.path.join(SRC, 'shell', 'body.html')).replace('</body>', '').replace('</html>', '').strip()
 body = body.replace('__APPVER__', f"{info['no']}「{info['name']}」　{info['date']} 修正")

@@ -18,7 +18,7 @@
 │   ├─ game.js         全部程式
 │   ├─ game.css        畫面樣式
 │   ├─ lib/three.min.js
-│   └─ data/bank.js    題庫（1058 題）
+│   └─ data/bank.js    題庫（1178 題）
 │
 ├─ assets/             遊戲素材（依類別打包）
 │   ├─ manifest.json   素材清單：每一包裡每張圖的位置與尺寸
